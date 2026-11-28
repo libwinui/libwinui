@@ -223,7 +223,11 @@ BreadcrumbControl::~BreadcrumbControl() = default;
 
 void BreadcrumbControl::set_items(std::vector<std::string> items)
 {
-    items_              = std::move(items);
+    items_ = std::move(items);
+    // The widths and the fold belonged to the old items; the next layout finds them again.
+    item_widths_.clear();
+    first_shown_        = 0;
+    last_width_         = 0.0f;
     hovered_index_      = detail::NoIndex;
     pointer_down_index_ = detail::NoIndex;
     focused_item_index_ = detail::NoIndex;
@@ -326,6 +330,7 @@ Size BreadcrumbControl::measure_override(Size available, const MeasureContext& c
             total_width += ChevronWidth;
         }
     }
+    last_width_     = item_widths_.empty() ? 0.0f : item_widths_.back(); // until arrange() cuts it
     row_height_     = std::max(line_height, LineHeight) + BreadcrumbItemPadding.vertical();
     ellipsis_width_ = BreadcrumbItemPadding.horizontal() + 2.0f * EllipsisPadding + EllipsisGlyph.size;
 
@@ -337,18 +342,19 @@ Size BreadcrumbControl::measure_override(Size available, const MeasureContext& c
 
 void BreadcrumbControl::arrange_override(const Rect& final_rect, const ArrangeContext&)
 {
-    // The breadcrumb layout: when the whole
-    // trail does not fit, as many items as fit from the last one backwards follow the ellipsis.
+    // When the whole trail does not fit, as many items as fit from the last one backwards follow
+    // the ellipsis. The ellipsis only replaces ancestors that are wider than it.
     const std::size_t n     = items_.size();
     const auto        width = [this, n](std::size_t i) { return item_widths_[i] + (i + 1 < n ? ChevronWidth : 0.0f); };
-    float             total = 0.0f;
-    for (std::size_t i = 0; i < n && i < item_widths_.size(); ++i)
+    float             ancestors = 0.0f;
+    for (std::size_t i = 0; i + 1 < n && i < item_widths_.size(); ++i)
     {
-        total += width(i);
+        ancestors += width(i);
     }
-    const std::size_t before = first_shown_;
-    first_shown_             = 0;
-    if (n > 1 && item_widths_.size() == n && total > final_rect.width)
+    const float       ellipsis_total = ellipsis_width_ + ChevronWidth;
+    const std::size_t before         = first_shown_;
+    first_shown_                     = 0;
+    if (n > 1 && item_widths_.size() == n && ancestors + width(n - 1) > final_rect.width && ancestors > ellipsis_total)
     {
         float accum  = width(n - 1) + ellipsis_width_ + ChevronWidth;
         first_shown_ = n - 1;
@@ -362,6 +368,16 @@ void BreadcrumbControl::arrange_override(const Rect& final_rect, const ArrangeCo
             first_shown_ = i;
         }
         first_shown_ = std::max<std::size_t>(first_shown_, 1);
+    }
+    last_width_ = 0.0f;
+    if (n > 0 && item_widths_.size() == n)
+    {
+        float lead = first_shown_ > 0 ? ellipsis_total : 0.0f;
+        for (std::size_t i = first_shown_; i + 1 < n; ++i)
+        {
+            lead += width(i);
+        }
+        last_width_ = std::clamp(final_rect.width - lead, 0.0f, item_widths_[n - 1]);
     }
     if (first_shown_ != before)
     {
@@ -397,7 +413,8 @@ std::optional<Rect> BreadcrumbControl::item_bounds(std::size_t index) const
     {
         x += item_widths_[i] + ChevronWidth;
     }
-    return Rect{x, bounds().top(), item_widths_[index], row_height_};
+    const float w = index + 1 == items_.size() ? last_width_ : item_widths_[index];
+    return Rect{x, bounds().top(), w, row_height_};
 }
 
 std::size_t BreadcrumbControl::hit_test(Point p) const
@@ -500,7 +517,20 @@ void BreadcrumbControl::render_override(Renderer& renderer, const RenderContext&
         }
         const auto [hovered, pressed] = item_state(i);
         const Color text_color        = text_color_for(hovered, pressed, *item_rect);
-        renderer.draw_text(items_[i], *item_rect, text_color, theme.text_style);
+        const bool  cut               = item_rect->width < item_widths_[i];
+        if (cut)
+        {
+            // The text keeps its place and loses its end.
+            renderer.push_clip(*item_rect);
+        }
+        renderer.draw_text(items_[i],
+                           Rect{item_rect->x, item_rect->y, item_widths_[i], item_rect->height},
+                           text_color,
+                           theme.text_style);
+        if (cut)
+        {
+            renderer.pop_clip();
+        }
         if (i + 1 < items_.size())
         {
             // The classic packs draw a menu's cascade arrow, the era's "goes on to the right".

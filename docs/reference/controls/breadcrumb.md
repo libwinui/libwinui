@@ -218,7 +218,7 @@ Index of the first item drawn after the ellipsis (0 when nothing is folded); ite
 std::optional<Rect> item_bounds(std::size_t index) const
 ```
 
-An item's rect in window coordinates as of the last arrange, or nullopt when it is folded into the ellipsis or `index` is out of range.
+An item's rect in window coordinates as of the last layout, or nullopt when it is folded into the ellipsis, `index` is out of range, or the items changed since.
 
 ### ellipsis_bounds
 
