@@ -230,14 +230,16 @@ LIBWINUI_EXPORT struct Palette
     Color semantic_background_critical;
 
     // ---- Tabular row/header surfaces ----
-    /// The header band of tabular controls such as TableView. A translucent wash of about
-    /// 15 % alpha, above `control_stroke_default`'s 6 to 7 %, so it stands out over row banding.
+    /// The header band of tabular controls such as TableView. The Windows 11 palettes leave it
+    /// transparent, so the header sits on the table's own surface and only its bottom line sets
+    /// it apart. The Windows 10 palettes fill it with their `subtle_fill_tertiary`.
     Color tabular_header_background;
-    /// The gridlines between rows and cells of tabular controls, stronger than
-    /// `divider_stroke_default` so they stay visible at 1px over alternating rows.
+    /// The grid lines between rows and cells of tabular controls, and the table's outer border.
+    /// The Windows 11 palettes give it the values of `divider_stroke_default`, the Windows 10
+    /// palettes a 10 % black or white.
     Color tabular_grid_line;
-    /// Every second row of a tabular control with banding on. It has the same values as
-    /// `subtle_fill_secondary`.
+    /// Every second row of a tabular control with banding on. The Windows 11 palettes give it the
+    /// values of `subtle_fill_tertiary`, the Windows 10 palettes those of `subtle_fill_secondary`.
     Color tabular_row_alternating;
 
     /// The Windows 11 light colors. The accent fields hold shades of the default accent

@@ -139,7 +139,7 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-columns"></span>`columns` | `std::vector<ui::TableColumn<std::type_identity_t<T>>>` |  | The columns, left to right: header, width in DIPs and the cell text for an item. |
 | <span id="uitableview-selected_row"></span>`selected_row` | `ui::TwoWayField<std::optional<std::size_t>>` |  | The selected row. Unset, the default, selects nothing. For a table that opens on its first row, set 0. |
 | <span id="uitableview-selected_indices"></span>`selected_indices` | `ui::Binding<std::vector<std::size_t>>` |  | Every selected row, as ascending positions in [`.items`](#uitableview-items). Bind a [`ui::Property<std::vector<std::size_t>>`](../core/property.md) to read and set the selection under Multiple or Extended. Two-way with [ui::bind()](../core/namespace-ui.md#bind). Left empty and unbound, [`.selected_row`](#uitableview-selected_row) decides. |
-| <span id="uitableview-row_height"></span>`row_height` | `ui::Binding<float>` | `{40.0f}` | Row height, DIPs. 30 and 48 are the compact and comfortable densities. |
+| <span id="uitableview-row_height"></span>`row_height` | `ui::Binding<float>` | `{32.0f}` | Row height, DIPs, and the header's. 24 and 40 are the compact and comfortable densities. |
 | <span id="uitableview-size_rows_to_content"></span>`size_rows_to_content` | `ui::Binding<bool>` | `{false}` | Whether rows grow past [`row_height`](#uitableview-row_height) to fit their tallest cell, wrapping the text cells. |
 | <span id="uitableview-selection_mode"></span>`selection_mode` | `ui::Binding<ui::SelectionMode>` | `{ui::SelectionMode::Single}` | None, Single (the default), Multiple or Extended. |
 | <span id="uitableview-can_user_sort_columns"></span>`can_user_sort_columns` | `ui::Binding<bool>` | `{true}` | Whether header clicks sort. Columns opt out with `can_sort`. |
@@ -275,7 +275,7 @@ Builds the content of group `group`'s header row.
 TableViewControl()
 ```
 
-An empty grid: no columns, no rows, nothing selected, 40 DIP rows.
+An empty grid: no columns, no rows, nothing selected, 32 DIP rows.
 
 ### ~TableViewControl
 
@@ -347,7 +347,7 @@ Replaces every row, sorts them again by the current sort, clears the selection, 
 float row_height() const
 ```
 
-Height of every body row in DIPs; 40 by default. The header strip has its own fixed height of 40.
+Height of every body row in DIPs; 32 by default, 24 and 40 for a compact and a comfortable table. The header strip and the group header rows are as tall.
 
 ### set_row_height
 
@@ -643,7 +643,7 @@ Opens the row's context menu ([set_item_context_menu()](#set_item_context_menu))
 void set_cell_factory(CellFactory factory)
 ```
 
-Sets the cell factory. A cell it returns an [Element](../tree/element.md) for shows that [Element](../tree/element.md) instead of its text, stretched over the whole cell with no cell padding. Called once per cell as its row comes into view. The [Element](../tree/element.md) is kept while the row stays in view or holds focus, and built again after [set_rows()](#set_rows) or [set_columns()](#set_columns). Replacing the factory rebuilds every cell.
+Sets the cell factory. A cell it returns an [Element](../tree/element.md) for shows that [Element](../tree/element.md) instead of its text, stretched over the cell between its 12 DIP side padding (the whole cell under the era themes). Called once per cell as its row comes into view. The [Element](../tree/element.md) is kept while the row stays in view or holds focus, and built again after [set_rows()](#set_rows) or [set_columns()](#set_columns). Replacing the factory rebuilds every cell.
 
 ### set_cell_tool_tip
 
@@ -1371,7 +1371,7 @@ The callables are std::function because columns are written as a braced list, wh
 | `sort_cycle` | `TableViewSortCycle` | `TableViewSortCycle::AscendingDescending` | The directions repeated header clicks step through. |
 | `compare` | `std::function<std::weak_ordering(const T&, const T&)>` |  | How two items order for this column, for example `[](const T& a, const T& b) { return a.size <=> b.size; }`. Left out, the cell text is compared, as numbers when both cells are numbers. |
 | `read_only` | `bool` | `false` | Whether this column is never edited, even in a table with [`.read_only = false`](#struct-tablecolumn). |
-| `cell` | `std::function<Spec(T&)>` |  | The cell's content for an item, for example `[](Task& t) -> ui::Spec { return ui::CheckBox{.checked = t.done}; }`, stretched over the whole cell with no padding. Built for the rows in view only, and again when the collection changes. [`text`](#struct-tablecolumn) still sorts the column and names the cell. |
+| `cell` | `std::function<Spec(T&)>` |  | The cell's content for an item, for example `[](Task& t) -> ui::Spec { return ui::CheckBox{.checked = t.done}; }`, stretched over the cell between its 12 DIP side padding (the whole cell under the era themes). Built for the rows in view only, and again when the collection changes. [`text`](#struct-tablecolumn) still sorts the column and names the cell. |
 | `editing_cell` | `std::function<Spec(T&)>` |  | The editor for an item, shown over the cell while it is edited. It works on a copy of the item. A commit copies it back after `.on_cell_edited` accepts it, and a cancel drops it, so the item must be copyable. Without an editor, a text column edits in a [TextBox](text-box.md#uitextbox) and a column with a [`cell`](#struct-tablecolumn) template cannot be edited. |
 | `tool_tip` | `std::function<std::string(const T&)>` |  | The tip shown while the pointer rests on the item's cell in this column, for example the full text of a trimmed cell. Empty for none. |
 
@@ -1403,8 +1403,8 @@ The direction a [TableView](#uitableview) column is sorted in.
 | Value | |
 | --- | --- |
 | `None` | Not sorted; the rows keep their source order. |
-| `Ascending` | Smallest first; the header shows an up chevron. |
-| `Descending` | Largest first; the header shows a down chevron. |
+| `Ascending` | Smallest first; the header shows an arrow pointing up. |
+| `Descending` | Largest first; the header shows an arrow pointing down. |
 
 ### TableViewSortCycle
 

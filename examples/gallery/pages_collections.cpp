@@ -4005,7 +4005,7 @@ ui::Spec table_view_page(Context&)
                                 {.header = "Category", .width = 140.0f, .text = [](const TableItem& i) { return i.category; }},
                                 {.header = "Value", .width = 100.0f, .text = [](const TableItem& i) { return std::to_string(i.value); }},
                             },
-                            .row_height              = 40,
+                            .row_height              = 32,
                             .selection_mode          = ui::SelectionMode::None,
                             .can_user_sort_columns   = false,
                             .can_user_resize_columns = false,
@@ -4027,7 +4027,7 @@ ui::Spec table_view_page(Context&)
                         }
 
                         // The Density dropdown: Compact, Standard or Comfortable rows.
-                        table->set_row_height(30.0f); // 40, 48
+                        table->set_row_height(24.0f); // 32, 40
                         // The Data toggle: no items shows the empty state.
                         items = std::vector<TableItem>{};
                     )cpp",
@@ -4040,7 +4040,7 @@ ui::Spec table_view_page(Context&)
                                       .on_selection_changed = [&s](std::optional<std::size_t> i)
                                       {
                                           // The compact, standard and comfortable row heights.
-                                          constexpr std::array<float, 3> heights{30.0f, 40.0f, 48.0f};
+                                          constexpr std::array<float, 3> heights{24.0f, 32.0f, 40.0f};
                                           if (s.presentation != nullptr && i.value_or(0) < heights.size())
                                           {
                                               s.presentation->set_row_height(heights[i.value_or(0)]);
@@ -4081,7 +4081,7 @@ ui::Spec table_view_page(Context&)
                                                                  table_column("Name", 180.0f, TableField::Name),
                                                                  table_column("Category", 140.0f, TableField::Category),
                                                                  table_column("Value", 100.0f, TableField::Value)},
-                                     .row_height              = 40.0f,
+                                     .row_height              = 32.0f,
                                      .selection_mode          = ui::SelectionMode::None,
                                      .can_user_sort_columns   = false,
                                      .can_user_resize_columns = false,

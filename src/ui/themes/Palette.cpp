@@ -74,9 +74,9 @@ Palette Palette::fluent_light()
     p.semantic_background_caution       = Color::from_argb(0xFFFFF4CE);
     p.semantic_background_critical      = Color::from_argb(0xFFFDE7E9);
 
-    p.tabular_header_background = Color::from_argb(0x26000000);
-    p.tabular_grid_line         = Color::from_argb(0x29000000);
-    p.tabular_row_alternating   = Color::from_argb(0x09000000);
+    p.tabular_header_background = colors::Transparent;
+    p.tabular_grid_line         = Color::from_argb(0x0F000000);
+    p.tabular_row_alternating   = Color::from_argb(0x06000000);
     return p;
 }
 
@@ -154,9 +154,9 @@ Palette Palette::fluent_dark()
     p.semantic_background_caution       = Color::from_argb(0xFF433519);
     p.semantic_background_critical      = Color::from_argb(0xFF442726);
 
-    p.tabular_header_background = Color::from_argb(0x26FFFFFF);
-    p.tabular_grid_line         = Color::from_argb(0x29FFFFFF);
-    p.tabular_row_alternating   = Color::from_argb(0x0FFFFFFF);
+    p.tabular_header_background = colors::Transparent;
+    p.tabular_grid_line         = Color::from_argb(0x15FFFFFF);
+    p.tabular_row_alternating   = Color::from_argb(0x0AFFFFFF);
     return p;
 }
 

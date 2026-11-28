@@ -61,8 +61,8 @@ LIBWINUI_EXPORT enum class TableViewGridLinesVisibility
 LIBWINUI_EXPORT enum class TableViewSortDirection
 {
     None,       ///< Not sorted; the rows keep their source order.
-    Ascending,  ///< Smallest first; the header shows an up chevron.
-    Descending, ///< Largest first; the header shows a down chevron.
+    Ascending,  ///< Smallest first; the header shows an arrow pointing up.
+    Descending, ///< Largest first; the header shows an arrow pointing down.
 };
 
 /// What `on_sorted` gets after a sort change.
@@ -282,7 +282,7 @@ public:
     /// Orders two rows, by their indices into rows(), for the column being sorted.
     using SortComparer = Callback<std::weak_ordering(std::size_t column, std::size_t row_a, std::size_t row_b)>;
 
-    /// An empty grid: no columns, no rows, nothing selected, 40 DIP rows.
+    /// An empty grid: no columns, no rows, nothing selected, 32 DIP rows.
     TableViewControl();
     ~TableViewControl() override;
 
@@ -312,8 +312,8 @@ public:
     /// on_selection_changed() when something was selected before.
     void set_rows(std::vector<std::vector<std::string>> rows);
 
-    /// Height of every body row in DIPs; 40 by default. The header strip has its own fixed height
-    /// of 40.
+    /// Height of every body row in DIPs; 32 by default, 24 and 40 for a compact and a comfortable
+    /// table. The header strip and the group header rows are as tall.
     [[nodiscard]] inline float row_height() const
     {
         return row_height_;
@@ -502,9 +502,10 @@ public:
     /// nullptr to leave that cell as text.
     using CellFactory = Callback<std::unique_ptr<Element>(std::size_t row, std::size_t column)>;
     /// Sets the cell factory. A cell it returns an Element for shows that Element instead of its
-    /// text, stretched over the whole cell with no cell padding. Called once per cell as its row
-    /// comes into view. The Element is kept while the row stays in view or holds focus, and built
-    /// again after set_rows() or set_columns(). Replacing the factory rebuilds every cell.
+    /// text, stretched over the cell between its 12 DIP side padding (the whole cell under the era
+    /// themes). Called once per cell as its row comes into view. The Element is kept while the row
+    /// stays in view or holds focus, and built again after set_rows() or set_columns(). Replacing
+    /// the factory rebuilds every cell.
     void set_cell_factory(CellFactory factory);
     /// The tip for a body cell, by its row (an index into rows()) and column. Empty means none, and
     /// the table's own tool_tip() shows instead.
@@ -891,7 +892,9 @@ private:
     // Moves the keyboard cursor to `position` and applies the mode's rules for a key move.
     void cursor_moved(std::size_t position, bool shift, bool ctrl);
     // Replaces the selection with sorted, deduplicated `rows`; raises the handler on a change.
-    void                replace_selection(std::vector<std::size_t> rows);
+    void replace_selection(std::vector<std::size_t> rows);
+    // How far `row`'s selection ring has faded in, 0 to 1.
+    [[nodiscard]] float selection_opacity(std::size_t row) const;
     void                select_range(std::size_t from_position, std::size_t to_position, bool clear_first);
     void                scroll_into_view(std::size_t position);
     void                apply_sort();
@@ -920,6 +923,12 @@ private:
         return column_frozen(column) || column_frozen_trailing(column);
     }
     [[nodiscard]] float trailing_frozen_width() const;
+    // `padding` for a cell of `column`, its left side moved under grouping.
+    [[nodiscard]] Thickness lead_padding(std::size_t column, Thickness padding, const Theme& theme) const;
+    // The room a header keeps after its caption for the sort indicator.
+    [[nodiscard]] float sort_indicator_room(std::size_t column, const Theme& theme) const;
+    // Whether the column's trailing line is left out because it lands on the right border.
+    [[nodiscard]] bool trailing_line_suppressed(std::size_t column) const;
     // The band the scrolling columns show in, between the two frozen bands, in window coordinates.
     [[nodiscard]] float scrolling_left() const;
     [[nodiscard]] float scrolling_right() const;
@@ -935,9 +944,11 @@ private:
 
     std::vector<TableViewColumn>          columns_;
     std::vector<std::vector<std::string>> rows_;
-    std::vector<std::size_t>              order_;     // view position -> row; detail::NoIndex for a group header
-    std::vector<std::size_t>              positions_; // row -> view position; detail::NoIndex while collapsed
-    std::vector<std::size_t>              selection_; // ascending rows
+    std::vector<std::size_t>              order_;       // view position -> row; detail::NoIndex for a group header
+    std::vector<std::size_t>              positions_;   // row -> view position; detail::NoIndex while collapsed
+    std::vector<std::size_t>              selection_;   // ascending rows
+    std::vector<std::size_t>              fading_rows_; // the rows selected last, while their ring fades in
+    float                                 selection_fade_ = 1.0f;
 
     // Grouping: the keys by row, the groups in first-appearance order, each row's group and each
     // position's group (both empty while ungrouped), and the keys collapsed by the user.
@@ -998,10 +1009,10 @@ private:
     mutable const Theme*        theme_    = nullptr;
 
     // The default body row height.
-    float row_height_           = 40.0f;
+    float row_height_           = 32.0f;
     bool  size_rows_to_content_ = false;
-    // The header strip, as tall as a standard row.
-    float header_height_ = 40.0f;
+    // The header strip, as tall as a row.
+    float header_height_ = 32.0f;
 
     SelectionMode                selection_mode_   = SelectionMode::Single;
     std::size_t                  cursor_           = detail::NoIndex; // keyboard cursor, an index into rows()
@@ -1019,6 +1030,7 @@ private:
     float horizontal_offset_ = 0.0f;
     // Header interaction: the header pressed (for click-to-sort), the divider being dragged.
     std::size_t pressed_header_ = detail::NoIndex;
+    std::size_t hovered_header_ = detail::NoIndex;
     std::size_t resizing_       = detail::NoIndex;
     std::size_t header_cursor_  = detail::NoIndex; // the column header the keyboard is on
     float       resize_start_x_ = 0.0f;
@@ -1199,8 +1211,9 @@ struct TableColumn
     bool read_only = false;
     /// The cell's content for an item, for example
     /// `[](Task& t) -> ui::Spec { return ui::CheckBox{.checked = t.done}; }`, stretched over the
-    /// whole cell with no padding. Built for the rows in view only, and again when the collection
-    /// changes. `text` still sorts the column and names the cell.
+    /// cell between its 12 DIP side padding (the whole cell under the era themes). Built for the
+    /// rows in view only, and again when the collection changes. `text` still sorts the column
+    /// and names the cell.
     std::function<Spec(T&)> cell{};
     /// The editor for an item, shown over the cell while it is edited. It works on a copy of the
     /// item. A commit copies it back after `.on_cell_edited` accepts it, and a cancel drops it, so
@@ -1298,8 +1311,8 @@ struct TableView
     /// `ui::Property<std::vector<std::size_t>>` to read and set the selection under Multiple or
     /// Extended. Two-way with ui::bind(). Left empty and unbound, `.selected_row` decides.
     Binding<std::vector<std::size_t>> selected_indices{};
-    /// Row height, DIPs. 30 and 48 are the compact and comfortable densities.
-    Binding<float> row_height{40.0f};
+    /// Row height, DIPs, and the header's. 24 and 40 are the compact and comfortable densities.
+    Binding<float> row_height{32.0f};
     /// Whether rows grow past `row_height` to fit their tallest cell, wrapping the text cells.
     Binding<bool> size_rows_to_content{false};
     /// None, Single (the default), Multiple or Extended.
