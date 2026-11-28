@@ -590,3 +590,122 @@ TEST_CASE("A decode that finishes after its Image or its window is gone does no 
     REQUIRE(source.load_state() == ImageLoadState::Loaded);
     std::filesystem::remove(path);
 }
+
+TEST_CASE("An Image keeps its picture while the next one decodes, and a failed load ends blank", "[image][load]")
+{
+    const std::filesystem::path path     = write_slow_picture("winui_test_image_keep.png");
+    const auto                  measured = [](const ImageControl& v)
+    {
+        HeadlessTextMeasurer m;
+        return v.measure(Size{2000.0f, 2000.0f}, m, Theme::default_light());
+    };
+    ImageControl view{ImageSource{Bitmap{40, 20, colors::Black}}};
+    view.set_stretch(Stretch::None);
+    layout(view, Rect{0.0f, 0.0f, 200.0f, 200.0f});
+
+    const ImageSource next = ImageSource::load(path);
+    view.set_source(next);
+    if (next.load_state() == ImageLoadState::Loading)
+    {
+        REQUIRE(measured(view) == Size{40.0f, 20.0f});
+        view.arrange(Rect{0.0f, 0.0f, 200.0f, 200.0f});
+        const auto draws = image_draws(view);
+        REQUIRE(draws.size() == 1);
+        REQUIRE(draws[0].source == Rect{0.0f, 0.0f, 40.0f, 20.0f});
+    }
+    wait_for([&] { return next.load_state() != ImageLoadState::Loading; });
+    view.tick(Duration{});
+    REQUIRE(measured(view) == Size{1500.0f, 1500.0f});
+
+    view.set_source(ImageSource::load(std::filesystem::temp_directory_path() / "winui_no_such_picture.png"));
+    wait_for([&] { return view.source().load_state() != ImageLoadState::Loading; });
+    view.tick(Duration{});
+    layout(view, Rect{0.0f, 0.0f, 2000.0f, 2000.0f});
+    REQUIRE(image_draws(view).empty());
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("An Image keeps its picture through several sources that are still decoding", "[image][load]")
+{
+    const std::filesystem::path first_path  = write_slow_picture("winui_test_image_swap1.png");
+    const std::filesystem::path second_path = write_slow_picture("winui_test_image_swap2.png");
+    const auto                  measured    = [](const ImageControl& v)
+    {
+        HeadlessTextMeasurer m;
+        return v.measure(Size{2000.0f, 2000.0f}, m, Theme::default_light());
+    };
+    ImageControl view{ImageSource{Bitmap{40, 20, colors::Black}}};
+    view.set_stretch(Stretch::None);
+    layout(view, Rect{0.0f, 0.0f, 200.0f, 200.0f});
+
+    const ImageSource first  = ImageSource::load(first_path);
+    const ImageSource second = ImageSource::load(second_path);
+    view.set_source(first);
+    view.set_source(second); // before the first one finished
+    if (first.load_state() == ImageLoadState::Loading && second.load_state() == ImageLoadState::Loading)
+    {
+        CHECK(measured(view) == Size{40.0f, 20.0f});
+        view.arrange(Rect{0.0f, 0.0f, 200.0f, 200.0f});
+        CHECK(image_draws(view).size() == 1);
+    }
+    wait_for([&]
+             { return first.load_state() != ImageLoadState::Loading && second.load_state() != ImageLoadState::Loading; });
+    view.tick(Duration{});
+    CHECK(measured(view) == Size{1500.0f, 1500.0f});
+    std::filesystem::remove(first_path);
+    std::filesystem::remove(second_path);
+}
+
+TEST_CASE("A playing animation goes on while the next source decodes", "[image][load][animation]")
+{
+    const std::filesystem::path path = write_slow_picture("winui_test_image_playing.png");
+    ImageControl                view{three_frames(0)};
+    view.tick(120ms);
+    REQUIRE(view.current_frame() == 1);
+
+    const ImageSource next = ImageSource::load(path);
+    view.set_source(next);
+    if (next.load_state() == ImageLoadState::Loading)
+    {
+        CHECK(view.current_frame() == 1); // not rewound while it still shows
+        view.tick(60ms);                  // 20 ms of the 50 ms frame were gone already
+        if (next.load_state() == ImageLoadState::Loading)
+        {
+            CHECK(view.current_frame() == 2);
+        }
+    }
+    wait_for([&] { return next.load_state() != ImageLoadState::Loading; });
+    view.tick(Duration{});
+    CHECK(view.current_frame() == 0);
+    CHECK(view.source().bitmap() != nullptr);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Stop and play act on the animation that shows while the next source decodes", "[image][load][animation]")
+{
+    const std::filesystem::path path = write_slow_picture("winui_test_image_stop_kept.png");
+    ImageControl                view{three_frames(0)};
+    view.tick(120ms);
+    REQUIRE(view.current_frame() == 1);
+
+    const ImageSource next = ImageSource::load(path);
+    view.set_source(next);
+    if (next.load_state() == ImageLoadState::Loading)
+    {
+        CHECK(view.is_animated());
+        view.stop();
+        CHECK_FALSE(view.is_playing());
+        CHECK(view.current_frame() == 0);
+        view.tick(120ms);
+        if (next.load_state() == ImageLoadState::Loading)
+        {
+            CHECK(view.current_frame() == 0); // stopped
+            view.play();
+            CHECK(view.is_playing());
+        }
+    }
+    wait_for([&] { return next.load_state() != ImageLoadState::Loading; });
+    view.tick(Duration{});
+    CHECK_FALSE(view.is_animated()); // the still picture shows
+    std::filesystem::remove(path);
+}
