@@ -630,8 +630,16 @@ public:
     void set_cell_text(std::size_t row, std::size_t column, std::string text);
     /// Replaces one row's text in rows(), and its group key when `group_key` is set, and builds its
     /// template cells again. The row keeps its place until the next sort, and an open cell editor
-    /// stays open. A changed group key files the row under its new group.
+    /// stays open. With grouping on, a changed group key files the row under its new group.
     void update_row(std::size_t row, std::vector<std::string> cells, std::optional<std::string> group_key = std::nullopt);
+    /// Whether update_row() sorts and groups the rows again, so a row whose value changed moves
+    /// to its new place. Off by default: a row keeps its place until the next sort or set_rows().
+    /// The selection stays on the same rows either way, and an open edit holds the rows still.
+    [[nodiscard]] inline bool live_shaping() const
+    {
+        return live_shaping_;
+    }
+    void set_live_shaping(bool on); ///< See live_shaping(). Turning it on sorts and groups the rows again.
 
     // ---- grouping ----
     /// Sets one key per row, by index into rows(), the text its group header shows. Rows with the
@@ -1032,6 +1040,7 @@ private:
     };
     std::vector<std::string> group_keys_;
     bool                     grouping_enabled_ = true;
+    bool                     live_shaping_     = false;
     std::vector<Group>       groups_;
     std::vector<std::size_t> row_group_;
     std::vector<std::size_t> position_group_;
@@ -1426,6 +1435,9 @@ struct TableView
     /// Whether the current group's header stays pinned under the column headers while its rows
     /// scroll under it.
     Binding<bool> sticky_group_headers{true};
+    /// Whether a changed item (an ObservableVector replace or an edit) is sorted and grouped
+    /// again, so its row moves. The selected item stays selected. Off by default.
+    Binding<bool> live_shaping{false};
 
     // ---- appearance / layout ----
     /// The banding color. Empty, the default, uses the theme's banding color. Drawn only with
@@ -1529,6 +1541,7 @@ struct TableView
         auto              node = std::make_unique<TableViewControl>();
         TableViewControl* raw  = node.get();
         apply(row_height, *node, [raw = node.get()](const float& v) { raw->set_row_height(v); });
+        apply(live_shaping, *node, [raw = node.get()](const bool& v) { raw->set_live_shaping(v); });
         apply(size_rows_to_content, *node, [raw = node.get()](const bool& v) { raw->set_size_rows_to_content(v); });
         apply(selection_mode, *node, [raw](const SelectionMode& mode) { raw->set_selection_mode(mode); });
 
