@@ -3501,6 +3501,10 @@ struct TableViewState
 
     ui::Property<std::string> resized{std::string{"Drag the edge of a header to resize its column."}};
 
+    ui::Property<std::vector<TableItem>>  menu_items{table_items(5)};
+    ui::Property<std::string>             menu_status{std::string{"No menu command chosen."}};
+    ui::Control<ui::TableView<TableItem>> menu_table;
+
     ui::Property<std::vector<TableItem>>           presentation_items{table_items(1000)};
     ui::Property<ui::TableViewGridLinesVisibility> grid_lines{ui::TableViewGridLinesVisibility::All};
     ui::Property<bool>                             banding{true};
@@ -3988,6 +3992,156 @@ ui::Spec table_view_page(Context&)
                                          (args.column == 1 ? args.item.name : args.item.category) = args.text;
                                          return ui::Proceed;
                                      }}},
+                }),
+                example({
+                    .title    = "Adding context menus to cells, rows, and headers",
+                    .code     = R"cpp(
+                        using ui::operator""_fr;
+                        ui::Property<std::vector<TableItem>>  items{load_items(5)};
+                        ui::Property<std::string>             status{std::string{"No menu command chosen."}};
+                        ui::Control<ui::TableView<TableItem>> table;
+
+                        ui::TableView<TableItem>{
+                            .items   = ui::bind(items),
+                            .columns = {
+                                // The Name cells have a menu of their own.
+                                {.header       = "Name",
+                                 .width        = 1_fr,
+                                 .text         = [](const TableItem& i) { return i.name; },
+                                 .context_menu = [&](const TableItem& i) -> std::vector<ui::MenuItem>
+                                 { return {{.text = "Copy name", .on_click = [&, name = i.name] { copy(name); }}}; }},
+                                {.header = "Category", .width = 140.0f, .text = [](const TableItem& i) { return i.category; }},
+                                {.header = "Value", .width = 100.0f, .text = [](const TableItem& i) { return std::to_string(i.value); }},
+                            },
+                            .accessibility       = {.name = "Items with context menus"},
+                            .control             = table,
+                            // Every other cell opens the row's menu.
+                            .item_context_menu   = [&](const TableItem& i) -> std::vector<ui::MenuItem>
+                            {
+                                return {{.text = "Copy row", .on_click = [&, i] { copy(row_text(i)); }},
+                                        {.text = "Move to next category", .on_click = [&, id = i.id] { move_on(id); }},
+                                        ui::MenuItem::separator(),
+                                        {.text = "Remove", .on_click = [&, id = i.id] { remove(id); }}};
+                            },
+                            .header_context_menu = [&](std::size_t column) -> std::vector<ui::MenuItem>
+                            {
+                                std::vector<ui::MenuItem> menu{{.text = "Show all columns", .on_click = [&] { show_all(); }}};
+                                // The last shown column stays, so its header can bring the others back.
+                                if (std::ranges::count(table->columns(), true, &ui::TableViewColumn::visible) > 1)
+                                {
+                                    menu.insert(menu.begin(), {.text = std::format("Hide {}", table->columns()[column].header),
+                                                               .on_click = [&, column] { table->set_column_visible(column, false); }});
+                                }
+                                return menu;
+                            },
+                            // The empty space below the rows.
+                            .table_context_menu  = [&]() -> std::vector<ui::MenuItem>
+                            { return {{.text = "Restore all items", .on_click = [&] { items = load_items(5); }}}; },
+                        }
+                    )cpp",
+                    .output   = ui::Text{.text = s.menu_status, .wrapping = ui::TextWrapping::Wrap},
+                    .controls = {
+                        ui::Text{.text     = "Right-click, press Shift+F10, or press the Menu key on a Name cell, any other cell, or a "
+                                             "column header. Each opens its own menu; empty space below the rows opens the table's menu.",
+                                 .wrapping = ui::TextWrapping::Wrap},
+                        ui::TableView<TableItem>{
+                            .items   = ui::bind(s.menu_items),
+                            .columns = {{.header       = "Name",
+                                         .width        = ui::GridLength::fraction(1.0f),
+                                         .text         = table_text(TableField::Name),
+                                         .context_menu = [&s](const TableItem& i) -> std::vector<ui::MenuItem>
+                                         {
+                                             return {{.text     = "Copy name",
+                                                      .on_click = [&s, name = i.name]
+                                                      {
+                                                          ui::clipboard().set_text(name);
+                                                          s.menu_status = std::format("Copied \"{}\".", name);
+                                                      }}};
+                                         }},
+                                        {.header = "Category", .width = 140.0f, .text = table_text(TableField::Category)},
+                                        {.header = "Value", .width = 100.0f, .text = table_text(TableField::Value)}},
+                            .height            = 260.0f,
+                            .max_width         = 480.0f,
+                            .horizontal_alignment = ui::Alignment::Leading,
+                            .accessibility     = {.name = "Items with context menus"},
+                            .control           = s.menu_table,
+                            .item_context_menu = [&s](const TableItem& i) -> std::vector<ui::MenuItem>
+                            {
+                                const auto find = [&s](int id)
+                                {
+                                    std::vector<TableItem> items = s.menu_items.get();
+                                    return std::pair{items, std::ranges::find(items, id, &TableItem::id) - items.begin()};
+                                };
+                                return {{.text     = "Copy row",
+                                         .on_click = [&s, i]
+                                         {
+                                             const std::string row =
+                                                 std::format("{}\t{}\t{}\t{}", i.id, i.name, i.category, i.value);
+                                             ui::clipboard().set_text(row);
+                                             s.menu_status = std::format("Copied \"{}\".", row);
+                                         }},
+                                        {.text     = "Move to next category",
+                                         .on_click = [&s, find, id = i.id]
+                                         {
+                                             auto [items, at] = find(id);
+                                             if (at < std::ssize(items))
+                                             {
+                                                 constexpr std::array<const char*, 3> categories{"Alpha", "Beta", "Gamma"};
+                                                 TableItem& item = items[static_cast<std::size_t>(at)];
+                                                 const auto now  = std::ranges::find(categories, item.category);
+                                                 const auto next = static_cast<std::size_t>(now - categories.begin() + 1) % categories.size();
+                                                 item.category   = categories[next];
+                                                 s.menu_status   = std::format("Moved {} to {}.", item.name, item.category);
+                                                 s.menu_items    = std::move(items);
+                                             }
+                                         }},
+                                        ui::MenuItem::separator(),
+                                        {.text     = "Remove",
+                                         .on_click = [&s, find, id = i.id]
+                                         {
+                                             auto [items, at] = find(id);
+                                             if (at < std::ssize(items))
+                                             {
+                                                 s.menu_status = std::format("Removed {}.", items[static_cast<std::size_t>(at)].name);
+                                                 items.erase(items.begin() + at);
+                                                 s.menu_items = std::move(items);
+                                             }
+                                         }}};
+                            },
+                            .header_context_menu = [&s](std::size_t column) -> std::vector<ui::MenuItem>
+                            {
+                                const std::string         header = s.menu_table->columns()[column].header;
+                                std::vector<ui::MenuItem> menu{{.text     = "Show all columns",
+                                                                .on_click = [&s]
+                                                                {
+                                                                    for (std::size_t c = 0; c < s.menu_table->columns().size(); ++c)
+                                                                    {
+                                                                        s.menu_table->set_column_visible(c, true);
+                                                                    }
+                                                                    s.menu_status = std::string{"Showed all columns."};
+                                                                }}};
+                                // The last shown column stays, so its header can bring the others back.
+                                if (std::ranges::count(s.menu_table->columns(), true, &ui::TableViewColumn::visible) > 1)
+                                {
+                                    menu.insert(menu.begin(),
+                                                {.text     = std::format("Hide {}", header),
+                                                 .on_click = [&s, column, header]
+                                                 {
+                                                     s.menu_table->set_column_visible(column, false);
+                                                     s.menu_status = std::format("Hid the {} column.", header);
+                                                 }});
+                                }
+                                return menu;
+                            },
+                            .table_context_menu = [&s]() -> std::vector<ui::MenuItem>
+                            {
+                                return {{.text     = "Restore all items",
+                                         .on_click = [&s]
+                                         {
+                                             s.menu_items  = table_items(5);
+                                             s.menu_status = std::string{"Restored all items."};
+                                         }}};
+                            }}},
                 }),
                 example({
                     .title    = "An advanced TableView",

@@ -836,6 +836,10 @@ protected:
         // trailing grid line.
         const auto draw_cell = [&](std::size_t c)
         {
+            if (!owner_->columns_[c].visible)
+            {
+                return;
+            }
             const Thickness padding = owner_->lead_padding(c, base_padding, theme);
             const float     left    = bounds().left() + owner_->column_left(c);
             const float     width   = owner_->column_actual_width(c);
@@ -1613,7 +1617,7 @@ void TableViewControl::set_cell_editor_factory(CellFactory factory)
 
 bool TableViewControl::column_editable(std::size_t column) const
 {
-    return !read_only_ && column < columns_.size() && !columns_[column].read_only;
+    return !read_only_ && column < columns_.size() && !columns_[column].read_only && columns_[column].visible;
 }
 
 std::size_t TableViewControl::first_editable_column() const
@@ -2120,6 +2124,33 @@ void TableViewControl::apply_column_width(std::size_t column, TableViewColumnWid
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
 }
 
+void TableViewControl::set_column_visible(std::size_t column, bool visible)
+{
+    if (column >= columns_.size() || columns_[column].visible == visible)
+    {
+        return;
+    }
+    if (!visible && editor_ != nullptr && edit_column_ == column && !commit_edit())
+    {
+        (void)cancel_edit();
+    }
+    columns_[column].visible = visible;
+    release_star_holds();
+    if (header_cursor_ == column && !visible)
+    {
+        header_cursor_ = next_actionable_header(column, true);
+        if (header_cursor_ == detail::NoIndex)
+        {
+            header_cursor_ = next_actionable_header(column, false);
+        }
+    }
+    if (size_rows_to_content_)
+    {
+        list_->forget_item_heights();
+    }
+    mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
+}
+
 void TableViewControl::set_column_frozen(std::size_t column, bool frozen)
 {
     if (column >= columns_.size() || columns_[column].frozen == frozen)
@@ -2374,6 +2405,10 @@ void TableViewControl::resolve_columns(float viewport_width) const
     for (std::size_t c = 0; c < n; ++c)
     {
         const TableViewColumn& column = columns_[c];
+        if (!column.visible)
+        {
+            continue; // no width, and no share of the room
+        }
         switch (column.width.unit)
         {
             case GridUnit::Dip:
@@ -3053,7 +3088,7 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
     natural_widths_.assign(columns_.size(), 0.0f);
     for (std::size_t c = 0; c < columns_.size(); ++c)
     {
-        if (columns_[c].width.unit == GridUnit::Dip)
+        if (columns_[c].width.unit == GridUnit::Dip || !columns_[c].visible)
         {
             continue;
         }
@@ -3167,7 +3202,7 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
     const Color     line_color  = grid_line_color(theme);
     const auto      draw_header = [&](std::size_t c)
     {
-        if (c >= actual_widths_.size())
+        if (c >= actual_widths_.size() || !columns_[c].visible)
         {
             return;
         }
@@ -3745,11 +3780,40 @@ bool TableViewControl::key_override(const KeyEvent& e)
             }
             else if (!read_only_ && !columns_.empty())
             {
-                const std::size_t column = current_column_ == detail::NoIndex ? 0
-                                           : right                ? std::min(current_column_ + 1, columns_.size() - 1)
-                                           : current_column_ == 0 ? 0
-                                                                  : current_column_ - 1;
-                set_current_column(column);
+                // The next shown column that way, or where it is.
+                std::size_t next = detail::NoIndex;
+                if (right)
+                {
+                    for (std::size_t c = current_column_ == detail::NoIndex ? 0 : current_column_ + 1; c < columns_.size();
+                         ++c)
+                    {
+                        if (columns_[c].visible)
+                        {
+                            next = c;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    const std::size_t from = current_column_ == detail::NoIndex ? 1 : current_column_;
+                    for (std::size_t c = std::min(from, columns_.size()); c-- > 0;)
+                    {
+                        if (columns_[c].visible)
+                        {
+                            next = c;
+                            break;
+                        }
+                    }
+                }
+                if (next != detail::NoIndex)
+                {
+                    set_current_column(next);
+                }
+                else if (current_column_ == detail::NoIndex)
+                {
+                    set_current_column(0);
+                }
             }
             else
             {
@@ -3832,7 +3896,7 @@ void TableViewControl::handle_header_key(const KeyEvent& e)
 
 bool TableViewControl::header_actionable(std::size_t column) const
 {
-    return column < columns_.size() &&
+    return column < columns_.size() && columns_[column].visible &&
            ((can_user_sort_columns_ && columns_[column].can_sort) ||
             (can_user_resize_columns_ && columns_[column].can_resize && !resize_pinned(column)));
 }
@@ -4113,41 +4177,117 @@ void TableViewControl::collect_focusables(std::vector<Element*>& out)
 
 // ---- tree ----
 
-bool TableViewControl::raise_context_requested(std::optional<Point> position)
+std::vector<MenuItem> TableViewControl::body_menu(std::size_t place, std::size_t column)
 {
-    std::size_t place = detail::NoIndex;
-    if (position)
+    if (place >= order_.size())
     {
-        const Rect body = list_->viewport_rect();
-        if (row_height_ > 0.0f && header_at(*position) == detail::NoIndex && body.contains(*position))
+        return {};
+    }
+    if (is_group_header(place))
+    {
+        const std::size_t group = position_group(place);
+        if (!group_header_menu_)
         {
-            place = list_->index_at(position->y - body.top() + list_->scroll_offset());
+            return {};
         }
-    }
-    else
-    {
-        place = cursor_position();
-    }
-    const std::size_t row = row_at(place);
-    if (item_context_menu_ && row != detail::NoIndex && row < rows_.size())
-    {
-        std::vector<MenuItem> entries = item_context_menu_(row);
+        std::vector<MenuItem> entries = group_header_menu_(group);
         if (!entries.empty())
         {
-            if (selection_mode_ != SelectionMode::None && !is_row_selected(row))
-            {
-                select_row(row);
-            }
-            const Rect  body = list_->viewport_rect();
-            const float top  = body.top() + list_->item_top(place) - list_->scroll_offset();
-            detail::show_context_menu(item_menu_,
-                                      *this,
-                                      std::move(entries),
-                                      position.value_or(Point{body.left() + body.width * 0.5f, top + row_height_ * 0.5f}));
-            return true;
+            cursor_header_ = group;
+        }
+        return entries;
+    }
+    // The cell's menu, else the row's. The request moves the keyboard there and selects a row
+    // that isn't selected yet, so the menu acts on the row it was opened on.
+    const std::size_t     row = order_[place];
+    std::vector<MenuItem> entries;
+    if (cell_menu_ && column < columns_.size())
+    {
+        entries = cell_menu_(row, column);
+    }
+    if (entries.empty() && item_context_menu_)
+    {
+        entries = item_context_menu_(row);
+    }
+    if (!entries.empty())
+    {
+        cursor_        = row;
+        cursor_header_ = detail::NoIndex;
+        if (column < columns_.size())
+        {
+            current_column_ = column;
+        }
+        mark_dirty(DirtyFlags::Visual);
+        if (!is_row_selected(row))
+        {
+            select_row(row);
         }
     }
-    return Element::raise_context_requested(position);
+    return entries;
+}
+
+bool TableViewControl::raise_context_requested(std::optional<Point> position)
+{
+    if (editor_ != nullptr)
+    {
+        return Element::raise_context_requested(position); // the editor's own, or nothing
+    }
+    const Rect            body = list_->viewport_rect();
+    std::vector<MenuItem> entries;
+    Point                 at          = position.value_or(bounds().center());
+    const auto            header_menu = [&](std::size_t column)
+    {
+        if (header_menu_)
+        {
+            entries = header_menu_(column);
+        }
+        if (!entries.empty())
+        {
+            header_cursor_ = column;
+            mark_dirty(DirtyFlags::Visual);
+        }
+    };
+    if (position)
+    {
+        if (const std::size_t header = header_at(*position); header != detail::NoIndex)
+        {
+            header_menu(header);
+        }
+        else if (sticky_row_ && sticky_rect_.height > 0.0f && sticky_rect_.contains(*position))
+        {
+            entries = body_menu(sticky_position_, detail::NoIndex); // the pinned group header, not the row under it
+        }
+        else if (row_height_ > 0.0f && body.contains(*position))
+        {
+            entries = body_menu(list_->index_at(position->y - body.top() + list_->scroll_offset()), column_at(position->x));
+        }
+    }
+    else if (header_cursor_ < columns_.size())
+    {
+        // Shift+F10 or the Menu key: at the header or the cell the keyboard is on.
+        header_menu(header_cursor_);
+        at = Point{inner_rect().left() + column_left(header_cursor_) + column_actual_width(header_cursor_) * 0.5f,
+                   inner_rect().top() + header_height_ * 0.5f};
+    }
+    else if (const std::size_t place = cursor_position(); place != detail::NoIndex)
+    {
+        entries         = body_menu(place, current_column_);
+        const float top = body.top() + list_->item_top(place) - list_->scroll_offset();
+        const float x = current_column_ < columns_.size()
+                            ? inner_rect().left() + column_left(current_column_) + column_actual_width(current_column_) * 0.5f
+                            : body.left() + body.width * 0.5f;
+        at = Point{x, top + list_->item_extent(place) * 0.5f};
+    }
+    if (entries.empty() && table_menu_)
+    {
+        entries = table_menu_();
+    }
+    if (entries.empty())
+    {
+        return Element::raise_context_requested(position);
+    }
+    detail::show_context_menu(item_menu_, *this, std::move(entries), at);
+    return true;
 }
 
 void TableViewControl::clear_dirty_override(DirtyFlags flags)

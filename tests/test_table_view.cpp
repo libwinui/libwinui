@@ -1507,6 +1507,33 @@ TEST_CASE("The header follows the row height, and cell text sits 12 DIP in and 1
     }
 }
 
+TEST_CASE("A hidden column takes no room, draws nothing and the keyboard skips it", "[data-grid][layout]")
+{
+    TableViewControl grid;
+    grid.set_columns(
+        {{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 60.0f}, {.header = "City", .width = 80.0f}});
+    grid.set_rows(make_rows(2));
+    grid.set_column_visible(1, false);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK(grid.column_actual_width(1) == 0.0f);
+    CHECK_FALSE(grid.columns()[1].visible);
+    const std::vector<std::string> texts = drawn_text(render(grid));
+    CHECK_FALSE(contains(texts, "Age"));
+    CHECK_FALSE(contains(texts, "20"));
+    CHECK(contains(texts, "City"));
+
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(0);
+    grid.handle_key(key_down(Key::ArrowUp));
+    REQUIRE(grid.header_cursor() == 0);
+    grid.handle_key(key_down(Key::ArrowRight));
+    CHECK(grid.header_cursor() == 2);
+
+    grid.set_column_visible(1, true);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK(grid.column_actual_width(1) == 60.0f);
+}
+
 TEST_CASE("Grid lines follow GridLinesVisibility", "[data-grid][render]")
 {
     TableViewControl grid;

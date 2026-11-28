@@ -9736,9 +9736,12 @@ template <typename T> struct ui::TableColumn  [ui/collections/TableView.hpp]
     TableViewSortCycle sort_cycle = TableViewSortCycle::AscendingDescending
     std::function<std::weak_ordering(const T&, const T&)> compare {}
     bool read_only = false
+    bool visible = true
     std::function<Spec(T&)> cell {}
     std::function<Spec(T&)> editing_cell {}
     std::function<std::string(const T&)> tool_tip {}
+    std::function<std::vector<MenuItem>(const T&)> context_menu {}
+    std::function<std::vector<MenuItem>()> header_context_menu {}
 
 class ui::TableItemProvider  [ui/Automation.hpp]
     virtual void table_item_column_headers(std::vector<Element*>& out) const = 0
@@ -9797,6 +9800,10 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     Spec empty_content {}
     Callback<Spec(const std::string& key)> group_header_template {}
     Callback<std::vector<MenuItem>(const std::type_identity_t<T>&)> item_context_menu {}
+    Callback<std::vector<MenuItem>(const std::type_identity_t<T>&, std::size_t column)> cell_context_menu {}
+    Callback<std::vector<MenuItem>(std::size_t column)> header_context_menu {}
+    Callback<std::vector<MenuItem>(const std::string& key)> group_header_context_menu {}
+    Callback<std::vector<MenuItem>()> table_context_menu {}
     std::unique_ptr<Element> build()&&
 
 template <typename T> struct ui::TableViewBeginningEditArgs  [ui/collections/TableView.hpp]
@@ -9828,6 +9835,7 @@ struct ui::TableViewColumn  [ui/collections/TableView.hpp]
     bool frozen = false
     bool frozen_trailing = false
     bool read_only = false
+    bool visible = true
 
 struct ui::TableViewColumnResizedArgs  [ui/collections/TableView.hpp]
     std::size_t column = 0
@@ -9855,6 +9863,7 @@ class ui::TableViewControl : ui::Element, ui::SelectionProvider, ui::GridProvide
     void set_size_rows_to_content(bool on)
     float column_actual_width(std::size_t column) const
     void set_column_width(std::size_t column, TableViewColumnWidth width)
+    void set_column_visible(std::size_t column, bool visible)
     void set_column_frozen(std::size_t column, bool frozen)
     void set_column_frozen_trailing(std::size_t column, bool frozen)
     bool can_user_resize_columns() const
@@ -9886,6 +9895,10 @@ class ui::TableViewControl : ui::Element, ui::SelectionProvider, ui::GridProvide
     bool is_row_selected(std::size_t row) const
     void on_selection_changed(Callback<void(std::optional<std::size_t>)> handler)
     void set_item_context_menu(Callback<std::vector<MenuItem>(std::size_t row)> menu)
+    void set_cell_context_menu(Callback<std::vector<MenuItem>(std::size_t row, std::size_t column)> menu)
+    void set_header_context_menu(Callback<std::vector<MenuItem>(std::size_t column)> menu)
+    void set_group_header_context_menu(Callback<std::vector<MenuItem>(std::size_t group)> menu)
+    void set_table_context_menu(Callback<std::vector<MenuItem>()> menu)
     bool raise_context_requested(std::optional<Point> position) override
     using ui::TableViewControl::CellFactory = Callback<std::unique_ptr<Element>(std::size_t row, std::size_t column)>
     void set_cell_factory(CellFactory factory)
