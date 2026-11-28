@@ -9956,6 +9956,7 @@ class ui::TableViewControl : ui::Element, ui::SelectionProvider, ui::GridProvide
     protected void hit_test_children(Point p, std::vector<Element*>& out) const override
     protected bool covers_children_at(Point p) const override
     protected void tick_override(Duration delta) override
+    protected bool takes_tab_key() const override
     protected void enabled_changed() override
     protected bool key_override(const KeyEvent& e) override
     protected bool text_override(const TextInputEvent& text_event) override
