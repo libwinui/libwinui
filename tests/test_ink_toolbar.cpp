@@ -144,8 +144,10 @@ TEST_CASE("Each pen starts with its palette, width range and attributes", "[ink-
     const auto* eraser = toolbar.tool_button(InkToolbarTool::Eraser);
     REQUIRE_FALSE(eraser->is_pen());
     REQUIRE(eraser->clear_all_visible());
-    REQUIRE(eraser->automation_role() == AutomationRole::Custom);
+    // Both open a flyout, so both are buttons that expand.
+    REQUIRE(eraser->automation_role() == AutomationRole::Button);
     REQUIRE(pen->automation_role() == AutomationRole::Button);
+    REQUIRE(ui::automation_providers(*eraser).expand_collapse != nullptr);
 }
 
 TEST_CASE("Selecting a tool sets the canvas up for it and raises the events", "[ink-toolbar]")
@@ -550,6 +552,8 @@ TEST_CASE("A custom tool turns inking off so the app handles the canvas's input"
     REQUIRE(w.toolbar->active_tool() == InkToolbarTool::CustomTool);
     REQUIRE(w.canvas->input_mode() == InkCanvasInputMode::None);
     REQUIRE(lasso->automation_name() == "Lasso, selected");
+    REQUIRE(lasso->automation_role() == AutomationRole::Custom);
+    REQUIRE(ui::automation_providers(*lasso).expand_collapse == nullptr);
 
     w.click(InkToolbarTool::BallpointPen);
     REQUIRE(w.canvas->input_mode() == InkCanvasInputMode::Inking);
@@ -559,6 +563,7 @@ TEST_CASE("A custom tool turns inking off so the app handles the canvas's input"
         {.name = "Stamp", .icon = IconGlyph{0xE734}, .configuration = [] { return Spec{Text{.text = "Stamp options"}}; }});
     w.relayout();
     w.toolbar->set_active_tool_button(stamp);
+    REQUIRE(stamp->automation_role() == AutomationRole::Button);
     REQUIRE(ui::automation_providers(*stamp).expand_collapse->set_expanded_state(true));
     REQUIRE(ui::automation_providers(*stamp).expand_collapse->expanded_state());
 }
@@ -643,6 +648,7 @@ TEST_CASE("The stencil button shows the ruler, and its flyout switches to the pr
 
     // On: a click opens the flyout, whose Protractor item swaps the stencils.
     click();
+    REQUIRE(stencils->automation_role() == AutomationRole::SplitButton);
     REQUIRE(ui::automation_providers(*stencils).expand_collapse->expanded_state());
     auto* flyout = dynamic_cast<FlyoutControl*>(stencils->parent());
     auto* items  = flyout != nullptr ? dynamic_cast<StackControl*>(flyout->content()) : nullptr;
@@ -675,7 +681,8 @@ TEST_CASE("With one stencil on offer the stencil button is a plain toggle", "[in
     REQUIRE(ui::automation_providers(*stencils).toggle->toggle_next());
     REQUIRE(w.canvas->protractor().visible);
     REQUIRE_FALSE(stencils->extension_glyph_shown());
-    REQUIRE_FALSE(ui::automation_providers(*stencils).expand_collapse->set_expanded_state(true));
+    REQUIRE(stencils->automation_role() == AutomationRole::Button);
+    REQUIRE(ui::automation_providers(*stencils).expand_collapse == nullptr);
     REQUIRE(ui::automation_providers(*stencils).toggle->toggle_next());
     REQUIRE_FALSE(w.canvas->protractor().visible);
 

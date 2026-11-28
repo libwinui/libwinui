@@ -235,10 +235,10 @@ public:
     [[nodiscard]] std::string tool_tip() const override;
 
     // ---- automation ----
-    /// Button for the pens, Custom for the eraser and a custom tool.
+    /// Button for a tool with a flyout, Custom for a custom tool without one.
     [[nodiscard]] inline AutomationRole automation_role() const override
     {
-        return is_pen() ? AutomationRole::Button : AutomationRole::Custom;
+        return flyout_ != nullptr ? AutomationRole::Button : AutomationRole::Custom;
     }
 
 protected:
@@ -278,8 +278,11 @@ private:
     // ---- automation providers ----
     inline void automation_providers(AutomationProviders& out) override
     {
-        out.selection_item  = this;
-        out.expand_collapse = this;
+        out.selection_item = this;
+        if (flyout_ != nullptr)
+        {
+            out.expand_collapse = this;
+        }
     }
     // The active tool.
     [[nodiscard]] inline bool item_selected() const override
@@ -447,10 +450,11 @@ public:
     [[nodiscard]] std::string tool_tip() const override;
 
     // ---- automation ----
-    /// A button that toggles, and expands and collapses its flyout.
+    /// A split button that toggles and opens its flyout when it offers both stencils, else a
+    /// toggle button.
     [[nodiscard]] inline AutomationRole automation_role() const override
     {
-        return AutomationRole::Button;
+        return offers_both() ? AutomationRole::SplitButton : AutomationRole::Button;
     }
 
 protected:
@@ -491,8 +495,11 @@ private:
     // ---- automation providers ----
     inline void automation_providers(AutomationProviders& out) override
     {
-        out.toggle          = this;
-        out.expand_collapse = this;
+        out.toggle = this;
+        if (offers_both())
+        {
+            out.expand_collapse = this;
+        }
     }
     [[nodiscard]] inline ToggleState toggle_value() const override
     {
