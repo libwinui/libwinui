@@ -333,6 +333,113 @@ TEST_CASE("A trail too wide for the control folds its leading items into the ell
     CHECK_FALSE(bar.flyout_open());
 }
 
+TEST_CASE("The ellipsis only replaces ancestors that are wider than it", "[breadcrumb][layout]")
+{
+    HeadlessTextMeasurer m;
+    const Theme          theme = Theme::light();
+    BreadcrumbControl    bar({"A", "A folder with a very long name that cannot fit"});
+
+    (void)bar.measure({120.0f, Unbounded}, m, theme);
+    bar.arrange({0.0f, 0.0f, 120.0f, 40.0f});
+    CHECK_FALSE(bar.ellipsis_shown());
+    REQUIRE(bar.item_bounds(0).has_value());
+    REQUIRE(bar.item_bounds(1).has_value());
+}
+
+TEST_CASE("The ellipsis never takes more room than the items it folds", "[breadcrumb][layout]")
+{
+    HeadlessTextMeasurer                        m;
+    const Theme                                 theme = Theme::light();
+    const std::vector<std::vector<std::string>> trails{
+        {"A", "A folder with a long name", "Last"},
+        {"A", "B", "A folder with a long name", "Last"},
+        {"Home", "A", "Documents", "B", "Last item"},
+        {"A", "A folder with a very long name that cannot fit"},
+    };
+    for (const auto& trail : trails)
+    {
+        BreadcrumbControl bar(trail);
+        // Where each item starts with nothing folded.
+        (void)bar.measure({5000.0f, Unbounded}, m, theme);
+        bar.arrange({0.0f, 0.0f, 5000.0f, 40.0f});
+        std::vector<float> unfolded;
+        for (std::size_t i = 0; i < trail.size(); ++i)
+        {
+            unfolded.push_back(bar.item_bounds(i)->x);
+        }
+        for (float width = 10.0f; width < 600.0f; width += 1.0f)
+        {
+            (void)bar.measure({width, Unbounded}, m, theme);
+            bar.arrange({0.0f, 0.0f, width, 40.0f});
+            if (bar.ellipsis_shown())
+            {
+                const std::size_t first = bar.first_shown_item();
+                REQUIRE(bar.item_bounds(first)->x < unfolded[first]);
+            }
+        }
+    }
+}
+
+TEST_CASE("item_bounds gives the last item its full width until an arrange, and nothing for new items",
+          "[breadcrumb][layout]")
+{
+    HeadlessTextMeasurer m;
+    const Theme          theme = Theme::light();
+    BreadcrumbControl    bar({"Home", "Documents"});
+    (void)bar.measure({500.0f, Unbounded}, m, theme);
+    const float docs = m.measure("Documents", theme.text_style).width;
+    REQUIRE(bar.item_bounds(1).has_value());
+    CHECK(bar.item_bounds(1)->width > docs);
+    bar.arrange({0.0f, 0.0f, 500.0f, 40.0f});
+    const Rect last = *bar.item_bounds(1);
+    CHECK(last.width > docs);
+
+    // New items have no rects until they are laid out.
+    bar.set_items({"Home", "A", "B"});
+    CHECK_FALSE(bar.item_bounds(1).has_value());
+    CHECK_FALSE(bar.item_bounds(2).has_value());
+    (void)bar.measure({500.0f, Unbounded}, m, theme);
+    bar.arrange({0.0f, 0.0f, 500.0f, 40.0f});
+    REQUIRE(bar.item_bounds(2).has_value());
+    CHECK(bar.item_bounds(2)->width < last.width);
+}
+
+TEST_CASE("A last item too wide for what is left is cut at the control's edge", "[breadcrumb][layout][render]")
+{
+    HeadlessTextMeasurer m;
+    const Theme          theme = Theme::light();
+    BreadcrumbControl    bar({"Home", "Documents", "A folder with a very long name that cannot fit"});
+
+    (void)bar.measure({160.0f, Unbounded}, m, theme);
+    bar.arrange({0.0f, 0.0f, 160.0f, 40.0f});
+    REQUIRE(bar.ellipsis_shown());
+    const auto last = bar.item_bounds(2);
+    REQUIRE(last.has_value());
+    CHECK_THAT(last->right(), WithinAbs(bar.bounds().right(), 1e-3));
+
+    TestRenderer r;
+    bar.render(r, theme);
+    // The text keeps its full width and is clipped to the cut item.
+    std::optional<Rect> clip;
+    const DrawTextRun*  text = nullptr;
+    for (const auto& c : r.commands)
+    {
+        if (const auto* p = std::get_if<PushClip>(&c))
+        {
+            clip = p->bounds;
+        }
+        if (const auto* t = std::get_if<DrawTextRun>(&c); t && t->text == bar.items()[2])
+        {
+            text = t;
+            break;
+        }
+    }
+    REQUIRE(text != nullptr);
+    REQUIRE(clip.has_value());
+    CHECK(*clip == *last);
+    CHECK(text->bounds.width > last->width);
+}
+
 TEST_CASE("The ellipsis is a stop for the keyboard, and opens its flyout on Enter", "[breadcrumb][input]")
 {
     HeadlessTextMeasurer m;

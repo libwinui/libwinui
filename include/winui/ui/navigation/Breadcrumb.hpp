@@ -121,8 +121,8 @@ public:
     {
         return first_shown_;
     }
-    /// An item's rect in window coordinates as of the last arrange, or nullopt when it is folded
-    /// into the ellipsis or `index` is out of range.
+    /// An item's rect in window coordinates as of the last layout, or nullopt when it is folded
+    /// into the ellipsis, `index` is out of range, or the items changed since.
     [[nodiscard]] std::optional<Rect> item_bounds(std::size_t index) const;
     /// The ellipsis item's rect while it shows; nullopt when nothing is folded.
     [[nodiscard]] std::optional<Rect> ellipsis_bounds() const;
@@ -219,8 +219,10 @@ private:
     mutable std::vector<float> item_widths_; // per item, text + horizontal padding only (chevrons are separate)
     mutable float              ellipsis_width_ = 0.0f; // the ellipsis item's button, without its chevron
 
-    // From arrange_override(): the first item not folded into the ellipsis.
-    std::size_t first_shown_ = 0;
+    // From arrange_override(): the first item not folded into the ellipsis, and the last item's
+    // width, cut to what is left of the bar (its full width from a measure until the arrange).
+    std::size_t   first_shown_ = 0;
+    mutable float last_width_  = 0.0f;
 
     std::unique_ptr<BreadcrumbFlyoutList> flyout_;
     bool                                  flyout_open_ = false;
