@@ -12,9 +12,11 @@
 #include "winui/render/Chrome.hpp"
 #include "winui/render/FocusRing.hpp"
 #include "winui/render/IconGlyph.hpp"
+#include "winui/render/PathGeometry.hpp"
 #include "winui/render/Renderer.hpp"
 #include "winui/render/Text.hpp"
 #include "winui/render/TextAnalyzer.hpp"
+#include "winui/ui/Animation.hpp"
 #include "winui/ui/Element.hpp"
 #include "winui/ui/collections/VirtualListControl.hpp"
 #include "winui/ui/panels/Grid.hpp"
@@ -25,6 +27,7 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -49,42 +52,65 @@ constexpr float TableViewHoverOverlayAlpha = 0.10f;
 // The banded row of a theme without the tabular palette: a faint wash of its own text color.
 constexpr float EraBandingAlpha = 0.06f;
 
-// The cell and header cell padding, applied only with the subtle-selection
-// package; the era packs keep their own theme.padding.
-constexpr Thickness CellPadding       = Symmetric{.horizontal = 8.0f, .vertical = 4.0f};
-constexpr Thickness HeaderCellPadding = Symmetric{.horizontal = 8.0f, .vertical = 4.0f};
+// The cell and header text inset of the Fluent look: 12 DIP at each side, and what the row
+// height leaves round one line of text, with the text 1 DIP above center. The era packs keep
+// their own theme.padding.
+constexpr float CellPaddingSide = 12.0f;
+constexpr float TextLineHeight  = 20.0f;
 
-// The selected row's accent border.
-constexpr float SelectedBorderThickness = 2.0f;
+// The ring round a selected row, and the era packs' border round a disabled selection.
+constexpr float SelectionStroke            = 1.0f;
+constexpr float EraSelectedBorderThickness = 2.0f;
+// Where a row's fills and rings sit inside it: off its sides and top, and above its bottom
+// separator.
+constexpr Thickness RowChromeInset = Edges{.left = 3.0f, .top = 2.0f, .right = 3.0f, .bottom = 3.0f};
+// How long a selected row's ring takes to fade in.
+constexpr Duration SelectionFadeTime{83.0};
 // The table's own border, in the grid line color, round the header and the rows.
 constexpr float BorderThickness = 1.0f;
 // The strip at a header's trailing edge that drags its width.
 constexpr float ResizeGripperWidth = 8.0f;
-// The sort chevron's box at the header's trailing edge,
-// and the glyph inside it.
+// The sort indicator's box, and the gap between it and the caption. The Fluent look keeps the
+// room on every sortable header, inside its padding. The era packs draw a chevron glyph in the
+// box on the sorted header's trailing edge.
 constexpr float SortIndicatorSize      = 16.0f;
+constexpr float SortIndicatorGap       = 4.0f;
 constexpr float SortIndicatorGlyphSize = 12.0f;
 // ChevronUpSmall / ChevronDownSmall.
 constexpr IconGlyph SortAscendingGlyph{0xE96D};
 constexpr IconGlyph SortDescendingGlyph{0xE96E};
+// An arrow up beside three lines growing in length, in a 16 DIP box. Descending flips it.
+constexpr std::string_view SortArrowPath =
+    "M13 14.5C13 14.7761 12.7761 15 12.5 15C12.2239 15 12 14.7761 12 14.5V2.70711L10.8536 3.85355C10.6583 "
+    "4.04882 10.3417 4.04882 10.1464 3.85355C9.95118 3.65829 9.95118 3.34171 10.1464 3.14645L12.1464 "
+    "1.14645C12.3417 0.951185 12.6583 0.951185 12.8536 1.14645L14.8536 3.14645C15.0488 3.34171 15.0488 "
+    "3.65829 14.8536 3.85355C14.6583 4.04882 14.3417 4.04882 14.1464 3.85355L13 2.70711V14.5ZM2.5 13C2.22386 "
+    "13 2 12.7761 2 12.5C2 12.2239 2.22386 12 2.5 12H9.5C9.77614 12 10 12.2239 10 12.5C10 12.7761 9.77614 "
+    "13 9.5 13H2.5ZM4.5 10C4.22386 10 4 9.77614 4 9.5C4 9.22386 4.22386 9 4.5 9H9.5C9.77614 9 10 9.22386 10 "
+    "9.5C10 9.77614 9.77614 10 9.5 10H4.5ZM6 6.5C6 6.77614 6.22386 7 6.5 7H9.5C9.77614 7 10 6.77614 10 "
+    "6.5C10 6.22386 9.77614 6 9.5 6H6.5C6.22386 6 6 6.22386 6 6.5Z";
+
+// Draws the sort arrow in the 16 DIP `box`, pointing up for ascending.
+void draw_sort_arrow(Renderer& renderer, const Rect& box, bool descending, Color color)
+{
+    static const PathGeometry arrow = PathGeometry::parse(SortArrowPath).value_or(PathGeometry{});
+    const Matrix flip = descending ? Matrix::scale(1.0f, -1.0f) * Matrix::translation(0.0f, SortIndicatorSize) : Matrix{};
+    renderer.draw_geometry(DrawGeometry{
+        .geometry = arrow.transformed(flip * Matrix::translation(box.left(), box.top())),
+        .fill     = Brush{color},
+    });
+}
 // How far Left/Right scroll the columns sideways.
 constexpr float HorizontalKeyStep = 40.0f;
 // How far Ctrl+Left/Right on a column header narrows or widens the column.
 constexpr float HeaderKeyResizeStep = 8.0f;
 
-// The group header row: its padding, a 24 DIP gutter holding a 12 DIP chevron, 6 DIP between
-// the gutter, the key and the count, and the count's opacity.
-constexpr Thickness GroupHeaderPadding    = Edges{.left = 8.0f, .top = 6.0f, .right = 16.0f, .bottom = 6.0f};
-constexpr float     GroupExpanderSize     = 24.0f;
-constexpr float     GroupHeaderSpacing    = 6.0f;
-constexpr float     GroupChevronGlyphSize = 12.0f;
-constexpr float     GroupCountOpacity     = 0.7f;
+constexpr float GroupChevronGlyphSize = 12.0f;
 // ChevronDown while expanded, ChevronRight while collapsed.
 constexpr IconGlyph GroupExpandedGlyph{0xE70D};
 constexpr IconGlyph GroupCollapsedGlyph{0xE76C};
-// The group header band: the default layer fill in Dark, a touch darker than the rows in Light.
-constexpr Color GroupHeaderBackgroundDark  = Color::from_argb(0x4C3A3A3A);
-constexpr Color GroupHeaderBackgroundLight = Color::from_argb(0x14000000);
+// Where a group header's hover and press fill sits: off its top, and above its bottom line.
+constexpr Thickness GroupHeaderChromeInset = Edges{.top = 2.0f, .bottom = 3.0f};
 
 // `CharacterEllipsis`: the longest start of `text` that still fits `width` with an ellipsis after
 // it, cut between clusters. Text that fits comes back unchanged. Headers and cells both trim, so
@@ -136,39 +162,122 @@ constexpr Color GroupHeaderBackgroundLight = Color::from_argb(0x14000000);
     return style;
 }
 
-// The header text is SemiBold under the tabular (Fluent) row model; the era packs draw their
-// header captions in the regular weight their list headers always had.
 [[nodiscard]] TextStyle header_text_style(const Theme& theme)
 {
-    TextStyle style = cell_text_style(theme);
-    if (detail::controls(theme).list_item_subtle_selection)
-    {
-        style.weight = FontWeight::SemiBold;
-    }
-    return style;
+    return cell_text_style(theme);
 }
 
-// A group header's key is SemiBold everywhere.
+
+// High contrast over the Fluent eras, which has its own table look. The era packs' contrast
+// schemes keep their era's.
+[[nodiscard]] bool fluent_contrast(const Theme& theme)
+{
+    return theme.high_contrast && (theme.variant == ThemeVariant::Fluent2 || theme.variant == ThemeVariant::Fluent);
+}
+
+// The Fluent eras' table metrics, high contrast included.
+[[nodiscard]] bool fluent_metrics(const Theme& theme)
+{
+    return detail::controls(theme).list_item_subtle_selection || fluent_contrast(theme);
+}
+
+// The group header row: its side padding, the gutter holding the chevron, the gaps after the
+// gutter and after the key, and the key's weight.
+struct GroupHeaderMetrics
+{
+    float      left;
+    float      right;
+    float      gutter;
+    float      key_gap;
+    float      count_gap;
+    FontWeight weight;
+};
+
+[[nodiscard]] GroupHeaderMetrics group_metrics(const Theme& theme)
+{
+    if (fluent_metrics(theme))
+    {
+        return {.left = 4.0f, .right = 12.0f, .gutter = 12.0f, .key_gap = 4.0f, .count_gap = 8.0f, .weight = FontWeight::Regular};
+    }
+    return {.left = 8.0f, .right = 16.0f, .gutter = 24.0f, .key_gap = 6.0f, .count_gap = 6.0f, .weight = FontWeight::SemiBold};
+}
+
 [[nodiscard]] TextStyle group_key_style(const Theme& theme)
 {
     TextStyle style = cell_text_style(theme);
-    style.weight    = FontWeight::SemiBold;
+    style.weight    = group_metrics(theme).weight;
     return style;
 }
 
-[[nodiscard]] Thickness cell_padding(const Theme& theme)
+// The count's opacity over the key's color: the secondary text over the primary one.
+[[nodiscard]] float group_count_opacity(const Theme& theme)
 {
-    return detail::controls(theme).list_item_subtle_selection ? CellPadding : theme.padding;
+    if (fluent_contrast(theme))
+    {
+        return 1.0f;
+    }
+    return theme.dark ? 0.77f : 0.7f;
 }
 
-[[nodiscard]] Thickness header_padding(const Theme& theme)
+// Where a text cell or a header caption sits in a cell `row_height` tall.
+[[nodiscard]] Thickness cell_padding(const Theme& theme, float row_height)
 {
-    return detail::controls(theme).list_item_subtle_selection ? HeaderCellPadding : theme.padding;
+    if (!fluent_metrics(theme))
+    {
+        return theme.padding;
+    }
+    const float around = std::max(0.0f, (row_height - TextLineHeight) * 0.5f);
+    return Edges{.left   = CellPaddingSide,
+                 .top    = std::max(0.0f, around - 1.0f),
+                 .right  = CellPaddingSide,
+                 .bottom = around + 1.0f};
 }
 
+// The text rect of a cell, a single line centered in what the padding leaves. The era packs
+// center in the whole height unless the text wraps.
+[[nodiscard]] Rect text_rect(const Rect& cell, const Thickness& padding, const Theme& theme, bool wrapped)
+{
+    const bool inset_vertically = wrapped || fluent_metrics(theme);
+    return Rect{cell.left() + padding.left,
+                cell.top() + (inset_vertically ? padding.top : 0.0f),
+                std::max(0.0f, cell.width - padding.horizontal()),
+                std::max(0.0f, cell.height - (inset_vertically ? padding.vertical() : 0.0f))};
+}
+
+// Where a template cell goes: the cell less the side padding under the Fluent look.
+[[nodiscard]] Rect template_rect(const Rect& cell, const Thickness& padding, const Theme& theme)
+{
+    if (!fluent_metrics(theme))
+    {
+        return cell;
+    }
+    return Rect{cell.left() + padding.left, cell.top(), std::max(0.0f, cell.width - padding.horizontal()), cell.height};
+}
+
+// The grid lines, the header's bottom line and the outer border. GrayText under high contrast.
 [[nodiscard]] Color grid_line_color(const Theme& theme)
 {
-    return detail::controls(theme).list_item_subtle_selection ? theme.palette.tabular_grid_line : theme.surfaces.separator_dark;
+    if (detail::controls(theme).list_item_subtle_selection)
+    {
+        return theme.palette.tabular_grid_line;
+    }
+    return fluent_contrast(theme) ? theme.colors().text_disabled : theme.surfaces.separator_dark;
+}
+
+// Fills `cell` with its top-left and top-right corners rounded by `radius` where `left` and
+// `right` say, the rest square: a rounded rect pushed past the square sides, clipped to the cell.
+void fill_top_corners(Renderer& renderer, const Rect& cell, float radius, bool left, bool right, Color color)
+{
+    if (radius <= 0.0f || (!left && !right))
+    {
+        renderer.fill_rounded_rect(cell, 0.0f, color);
+        return;
+    }
+    const float from = left ? cell.left() : cell.left() - radius;
+    const float to   = right ? cell.right() : cell.right() + radius;
+    renderer.push_clip(cell);
+    renderer.fill_rounded_rect(Rect{from, cell.top(), to - from, cell.height + radius}, radius, color);
+    renderer.pop_clip();
 }
 
 [[nodiscard]] float clamp_width(float width, const TableViewColumn& column)
@@ -594,69 +703,124 @@ protected:
                                   : hovered_ ? ButtonState::Hover
                                              : ButtonState::Normal;
 
-        // The alternating row background, under every state fill.
+        const bool subtle   = detail::controls(theme).list_item_subtle_selection;
+        const bool contrast = fluent_contrast(theme);
+        // The alternating row background. High contrast bands only in a color the app gives.
+        std::optional<Color> band;
         if (owner_->alternating_rows_ && position_ % 2 == 1)
         {
-            const std::optional<Color> custom = owner_->alternating_background_.resolve(theme);
-            const Color                band   = custom ? *custom
-                                                : detail::controls(theme).list_item_subtle_selection
-                                                    ? theme.palette.tabular_row_alternating
-                                                    : theme.colors().text.with_alpha(EraBandingAlpha);
-            renderer.fill_rounded_rect(bounds(), 0.0f, band);
+            band = owner_->alternating_background_.resolve(theme);
+            if (!band && subtle)
+            {
+                band = theme.palette.tabular_row_alternating;
+            }
+            else if (!band && !contrast)
+            {
+                band = theme.colors().text.with_alpha(EraBandingAlpha);
+            }
         }
 
-        if (detail::controls(theme).list_item_subtle_selection)
+        if (subtle && !detail::controls(theme).row_selection_fills)
         {
+            // Every fill sits inset in the row above its bottom separator, and a state fill takes
+            // the band's place. The selected row is ringed in accent, its fill inside the ring.
+            const Rect  chrome     = chrome_rect();
+            const float radius     = theme.corner_radius;
+            const Color state_fill = !enabled ? (selected ? theme.palette.subtle_fill_secondary : colors::Transparent)
+                                              : detail::subtle_row_background(theme, state, selected);
+            const Color fill       = state_fill.a > 0.0f ? state_fill : band.value_or(colors::Transparent);
+            if (fill.a > 0.0f)
+            {
+                renderer.fill_rounded_rect(selected ? chrome.inset(Thickness{SelectionStroke}) : chrome,
+                                           selected ? std::max(0.0f, radius - SelectionStroke) : radius,
+                                           fill);
+            }
+            if (selected)
+            {
+                const Color ring = enabled ? theme.colors().accent : theme.palette.accent_fill_disabled;
+                stroke_rounded_rect_inside(renderer,
+                                           chrome,
+                                           radius,
+                                           ring.with_alpha(ring.a * owner_->selection_opacity(row)),
+                                           SelectionStroke);
+            }
+        }
+        else if (subtle)
+        {
+            // Accent-filled selection: the band under every state fill.
+            if (band)
+            {
+                renderer.fill_rounded_rect(bounds(), 0.0f, *band);
+            }
             // A disabled row has no background, selected or not.
             const Color bg = enabled ? detail::subtle_row_background(theme, state, selected) : colors::Transparent;
             if (bg.a > 0.0f)
             {
                 renderer.fill_rounded_rect(bounds(), theme.corner_radius, bg);
             }
-            if (selected && !detail::controls(theme).row_selection_fills)
+        }
+        else if (contrast)
+        {
+            // High contrast keeps the row's colors and shows each state as a ring: Highlight, or
+            // ButtonText on a selected row under the pointer. A disabled selection is GrayText.
+            if (band)
             {
-                // A selected row gets an accent border instead of ListView's pill. Skipped under
-                // `row_selection_fills`, where the row is already filled accent. A disabled grid
-                // keeps it in the disabled text color, so the selection stays legible.
+                renderer.fill_rounded_rect(chrome_rect(), theme.corner_radius, *band);
+            }
+            const bool  hot  = enabled && (hovered_ || pressed_);
+            const Color ring = !enabled          ? theme.colors().text_disabled
+                               : selected && hot ? theme.button_normal.text
+                                                 : theme.colors().selection;
+            if (selected || hot)
+            {
+                const float opacity = selected && !hot ? owner_->selection_opacity(row) : 1.0f;
                 stroke_rounded_rect_inside(renderer,
-                                           bounds(),
+                                           chrome_rect(),
                                            theme.corner_radius,
-                                           enabled ? theme.colors().accent : theme.palette.text_fill_disabled,
-                                           SelectedBorderThickness);
+                                           ring.with_alpha(ring.a * opacity),
+                                           SelectionStroke);
             }
         }
-        else if (!enabled)
+        else
         {
-            // A selected row in a disabled high-contrast grid: the window color behind GrayText, with the
-            // selection kept as a GrayText indicator rather than a Highlight fill.
-            if (selected)
+            if (band)
             {
-                stroke_rounded_rect_inside(renderer, bounds(), 0.0f, theme.colors().text_disabled, SelectedBorderThickness);
+                renderer.fill_rounded_rect(bounds(), 0.0f, *band);
             }
-        }
-        else if (selected)
-        {
-            renderer.fill_rounded_rect(bounds(), 0.0f, theme.colors().selection);
-        }
-        else if (hovered_)
-        {
-            renderer.fill_rounded_rect(bounds(), 0.0f, theme.colors().control_fill_hover.with_alpha(TableViewHoverOverlayAlpha));
+            if (!enabled)
+            {
+                // A selected row in a disabled grid: the selection kept as a disabled-color
+                // border rather than a fill.
+                if (selected)
+                {
+                    stroke_rounded_rect_inside(renderer, bounds(), 0.0f, theme.colors().text_disabled, EraSelectedBorderThickness);
+                }
+            }
+            else if (selected)
+            {
+                renderer.fill_rounded_rect(bounds(), 0.0f, theme.colors().selection);
+            }
+            else if (hovered_)
+            {
+                renderer.fill_rounded_rect(bounds(),
+                                           0.0f,
+                                           theme.colors().control_fill_hover.with_alpha(TableViewHoverOverlayAlpha));
+            }
         }
 
-        // The row's text: every enabled state is the primary text color where the
-        // row is never filled, HighlightText on a Highlight-filled selection, and the disabled
-        // text color on a disabled grid, selected or not.
-        const Color text_color = !enabled ? theme.colors().text_disabled
-                                 : detail::controls(theme).list_item_subtle_selection
-                                     ? theme.colors().text
-                                     : (selected ? theme.colors().selection_text : theme.colors().text);
+        // The row's text: the primary text color where the row is never filled, HighlightText on
+        // a Highlight-filled selection, and the disabled text color on a disabled grid.
+        const Color text_color = !enabled             ? theme.colors().text_disabled
+                                 : subtle || contrast ? theme.colors().text
+                                 : selected           ? theme.colors().selection_text
+                                                      : theme.colors().text;
         const auto& cells      = cells_of(row);
 
-        const Thickness padding    = cell_padding(theme);
-        const bool      wrapped    = owner_->size_rows_to_content_;
-        const TextStyle style      = cell_text_style(theme, wrapped);
-        const bool      vertical   = owner_->wants_vertical_lines();
-        const Color     line_color = grid_line_color(theme);
+        const Thickness base_padding = cell_padding(theme, owner_->row_height_);
+        const bool      wrapped      = owner_->size_rows_to_content_;
+        const TextStyle style        = cell_text_style(theme, wrapped);
+        const bool      vertical     = owner_->wants_vertical_lines();
+        const Color     line_color   = grid_line_color(theme);
         // The trimmed text from measure() while it is still this row's; the raw cell otherwise.
         const bool                           trimmed  = display_row_ == row;
         const TableViewControl::RealizedRow* realized = owner_->realized(row);
@@ -666,12 +830,13 @@ protected:
         // trailing grid line.
         const auto draw_cell = [&](std::size_t c)
         {
-            const float    left  = bounds().left() + owner_->column_left(c);
-            const float    width = owner_->column_actual_width(c);
-            const Rect     cell{left, bounds().top(), width, bounds().height};
-            const Element* content = editing && c == owner_->edit_column_                ? owner_->editor_.get()
-                                     : realized != nullptr && c < realized->cells.size() ? realized->cells[c].get()
-                                                                                         : nullptr;
+            const Thickness padding = owner_->lead_padding(c, base_padding, theme);
+            const float     left    = bounds().left() + owner_->column_left(c);
+            const float     width   = owner_->column_actual_width(c);
+            const Rect      cell{left, bounds().top(), width, bounds().height};
+            const Element*  content = editing && c == owner_->edit_column_                ? owner_->editor_.get()
+                                      : realized != nullptr && c < realized->cells.size() ? realized->cells[c].get()
+                                                                                          : nullptr;
             if (content != nullptr)
             {
                 renderer.push_clip(cell);
@@ -682,16 +847,9 @@ protected:
             {
                 const std::string& text = trimmed && c < display_.size() ? display_[c]
                                                                          : (c < cells.size() ? cells[c] : EmptyText);
-                // Wrapped text keeps the cell padding top and bottom too.
-                renderer.draw_text(text,
-                                   Rect{left + padding.left,
-                                        bounds().top() + (wrapped ? padding.top : 0.0f),
-                                        std::max(0.0f, width - padding.horizontal()),
-                                        std::max(0.0f, bounds().height - (wrapped ? padding.vertical() : 0.0f))},
-                                   text_color,
-                                   style);
+                renderer.draw_text(text, text_rect(cell, padding, theme, wrapped), text_color, style);
             }
-            if (vertical)
+            if (vertical && !owner_->trailing_line_suppressed(c))
             {
                 // The vertical grid line: the cell's trailing edge.
                 renderer.stroke_line(Point{left + width, bounds().top()},
@@ -703,7 +861,7 @@ protected:
 
         owner_->for_each_column_in_paint_order(renderer, bounds().top(), bounds().height, draw_cell);
 
-        if (owner_->wants_horizontal_lines())
+        if (owner_->wants_horizontal_lines() && !bottom_line_suppressed())
         {
             // The grid line color and thickness: the row separator, bottom edge only.
             renderer.stroke_line(Point{bounds().left(), bounds().bottom()},
@@ -816,20 +974,21 @@ protected:
             measure_group_header(size.width, context);
             if (Element* content = owner_->realize_group_header(owner_->position_group(position_)))
             {
-                (void)content->measure(Size{header_content_width(size.width), size.height}, context);
+                (void)content->measure(Size{header_content_width(size.width, context.theme), size.height}, context);
             }
             return size;
         }
-        const auto&     columns = owner_->columns_;
-        const auto&     cells   = cells_of(row());
-        const Thickness padding = cell_padding(context.theme);
-        const TextStyle style   = cell_text_style(context.theme, to_content);
+        const auto&     columns      = owner_->columns_;
+        const auto&     cells        = cells_of(row());
+        const Thickness base_padding = cell_padding(context.theme, owner_->row_height_);
+        const TextStyle style        = cell_text_style(context.theme, to_content);
         display_.clear();
         display_.reserve(columns.size());
         for (std::size_t c = 0; c < columns.size(); ++c)
         {
-            const std::string& text = c < cells.size() ? cells[c] : EmptyText;
-            const float        room = std::max(0.0f, owner_->column_actual_width(c) - padding.horizontal());
+            const std::string& text    = c < cells.size() ? cells[c] : EmptyText;
+            const Thickness    padding = owner_->lead_padding(c, base_padding, context.theme);
+            const float        room    = std::max(0.0f, owner_->column_actual_width(c) - padding.horizontal());
             if (to_content)
             {
                 display_.push_back(text);
@@ -843,7 +1002,7 @@ protected:
         }
         display_row_ = row();
 
-        // The template cells and the editor take the whole cell, padding and all.
+        // The editor takes the whole cell, and a template cell all but the side padding.
         const float cell_height = to_content ? Unbounded : size.height;
         const auto  cell_size   = [&](std::size_t c) { return Size{owner_->column_actual_width(c), cell_height}; };
         if (const TableViewControl::RealizedRow* realized = owner_->realize_cells(row()))
@@ -852,7 +1011,12 @@ protected:
             {
                 if (realized->cells[c])
                 {
-                    size.height = std::max(size.height, realized->cells[c]->measure(cell_size(c), context).height);
+                    const float width = template_rect(Rect{0.0f, 0.0f, owner_->column_actual_width(c), 0.0f},
+                                                      owner_->lead_padding(c, base_padding, context.theme),
+                                                      context.theme)
+                                            .width;
+                    size.height       = std::max(size.height,
+                                                 realized->cells[c]->measure(Size{width, cell_height}, context).height);
                 }
             }
         }
@@ -863,15 +1027,15 @@ protected:
         return to_content ? size : Size{size.width, available.height};
     }
 
-    void arrange_override(const Rect& final_rect, const ArrangeContext&) override
+    void arrange_override(const Rect& final_rect, const ArrangeContext& context) override
     {
         if (header())
         {
             if (Element* content = owner_->group_header_element(owner_->position_group(position_)))
             {
-                content->arrange(Rect{header_content_left(final_rect.left()),
+                content->arrange(Rect{header_content_left(final_rect.left(), context.theme),
                                       final_rect.top(),
-                                      header_content_width(final_rect.width),
+                                      header_content_width(final_rect.width, context.theme),
                                       final_rect.height});
             }
             return;
@@ -883,13 +1047,15 @@ protected:
                         owner_->column_actual_width(c),
                         final_rect.height};
         };
+        const Thickness padding = cell_padding(context.theme, owner_->row_height_);
         if (TableViewControl::RealizedRow* realized = owner_->realized(row()))
         {
             for (std::size_t c = 0; c < realized->cells.size(); ++c)
             {
                 if (realized->cells[c])
                 {
-                    realized->cells[c]->arrange(cell_rect(c));
+                    realized->cells[c]->arrange(
+                        template_rect(cell_rect(c), owner_->lead_padding(c, padding, context.theme), context.theme));
                 }
             }
         }
@@ -917,6 +1083,16 @@ private:
     {
         return owner_->editor_ != nullptr && owner_->edit_row_ == row() && owner_->edit_column_ < owner_->columns_.size();
     }
+    [[nodiscard]] Rect chrome_rect() const
+    {
+        return bounds().inset(RowChromeInset);
+    }
+    // The last row's bottom line, where it would double the table's bottom border.
+    [[nodiscard]] bool bottom_line_suppressed() const
+    {
+        return position_ + 1 == owner_->position_count() &&
+               std::abs(bounds().bottom() - owner_->inner_rect().bottom()) < 0.5f;
+    }
     [[nodiscard]] const std::vector<std::string>& cells_of(std::size_t row) const
     {
         return row < owner_->rows_.size() ? owner_->rows_[row] : EmptyRow;
@@ -924,12 +1100,13 @@ private:
 
     void measure_group_header(float width, const MeasureContext& context) const
     {
-        const std::size_t group = owner_->position_group(position_);
-        group_count_            = group_count_text(owner_->group_size(group));
+        const GroupHeaderMetrics metrics = group_metrics(context.theme);
+        const std::size_t        group   = owner_->position_group(position_);
+        group_count_                     = group_count_text(owner_->group_size(group));
         count_width_          = std::ceil(context.measurer.measure(group_count_, cell_text_style(context.theme)).width);
         const float     room  = std::max(0.0f,
-                                         width - GroupHeaderPadding.horizontal() - GroupExpanderSize -
-                                             2.0f * GroupHeaderSpacing - count_width_);
+                                         width - metrics.left - metrics.right - metrics.gutter - metrics.key_gap -
+                                             metrics.count_gap - count_width_);
         const TextStyle style = group_key_style(context.theme);
         group_label_          = trim_to_width(owner_->group_key(group), style, room, context.measurer);
         label_width_          = std::min(room, std::ceil(context.measurer.measure(group_label_, style).width));
@@ -938,27 +1115,42 @@ private:
 
     void render_group_header(Renderer& renderer, const Theme& theme) const
     {
-        const std::size_t group    = owner_->position_group(position_);
-        const bool        enabled  = owner_->is_enabled();
-        const bool        subtle   = detail::controls(theme).list_item_subtle_selection;
-        const bool        expanded = owner_->is_group_expanded(group);
+        const GroupHeaderMetrics metrics  = group_metrics(theme);
+        const std::size_t        group    = owner_->position_group(position_);
+        const bool               enabled  = owner_->is_enabled();
+        const bool               subtle   = detail::controls(theme).list_item_subtle_selection;
+        const bool               contrast = fluent_contrast(theme);
+        const bool               hot      = enabled && (hovered_ || pressed_);
 
-        // The group header band; hover and press swap it for the row's
-        // own state fill. The era packs band it in their menu surface, like the column headers.
-        const Color band = subtle ? (theme.dark ? GroupHeaderBackgroundDark : GroupHeaderBackgroundLight)
-                                  : theme.surfaces.menu;
-        if (enabled && subtle && (hovered_ || pressed_))
+        if (subtle)
         {
-            renderer.fill_rounded_rect(bounds(),
-                                       0.0f,
-                                       detail::subtle_row_background(theme,
-                                                                     pressed_ ? ButtonState::Pressed : ButtonState::Hover,
-                                                                     false));
+            // No band, and a rounded hover or press fill inset off the top and the bottom line.
+            if (hot)
+            {
+                renderer.fill_rounded_rect(bounds().inset(GroupHeaderChromeInset),
+                                           theme.corner_radius,
+                                           pressed_ ? theme.palette.subtle_fill_tertiary
+                                                    : theme.palette.subtle_fill_secondary);
+            }
+        }
+        else if (contrast)
+        {
+            // A button face, ringed in Highlight under the pointer.
+            renderer.fill_rounded_rect(bounds(), 0.0f, theme.button_normal.background);
+            if (hot)
+            {
+                stroke_rounded_rect_inside(renderer,
+                                           bounds().inset(GroupHeaderChromeInset),
+                                           theme.corner_radius,
+                                           theme.colors().selection,
+                                           1.0f);
+            }
         }
         else
         {
-            renderer.fill_rounded_rect(bounds(), 0.0f, band);
-            if (enabled && hovered_)
+            // The era packs band it in their menu surface, like the column headers.
+            renderer.fill_rounded_rect(bounds(), 0.0f, theme.surfaces.menu);
+            if (hot)
             {
                 renderer.fill_rounded_rect(bounds(),
                                            0.0f,
@@ -966,21 +1158,22 @@ private:
             }
         }
 
-        // The group header text color, or the row's disabled one.
-        const Color text = !enabled ? theme.colors().text_disabled
-                           : subtle ? theme.palette.text_fill_primary
-                                    : theme.surfaces.menu_text;
-        const float left = bounds().left() + GroupHeaderPadding.left;
+        const Color text     = !enabled   ? theme.colors().text_disabled
+                               : subtle   ? theme.palette.text_fill_primary
+                               : contrast ? theme.button_normal.text
+                                          : theme.surfaces.menu_text;
+        const float left     = bounds().left() + metrics.left;
+        const bool  expanded = owner_->is_group_expanded(group);
         draw_disclosure(renderer,
                         theme,
                         expanded ? GroupExpandedGlyph : GroupCollapsedGlyph,
                         expanded ? ArrowDirection::Down : ArrowDirection::Right,
-                        Rect{left, bounds().top(), GroupExpanderSize, bounds().height},
+                        Rect{left, bounds().top(), metrics.gutter, bounds().height},
                         text,
                         GroupChevronGlyphSize);
 
         const bool  measured = measured_group_ == group;
-        const float key_left = left + GroupExpanderSize + GroupHeaderSpacing;
+        const float key_left = left + metrics.gutter + metrics.key_gap;
         if (const Element* content = owner_->group_header_element(group))
         {
             renderer.push_clip(bounds());
@@ -992,7 +1185,10 @@ private:
             draw_group_label(renderer, theme, text, key_left, measured);
         }
 
-        if (owner_->wants_horizontal_lines())
+        // The bottom line shows unless the grid lines are off.
+        const bool line = fluent_metrics(theme) ? owner_->grid_lines_ != TableViewGridLinesVisibility::None
+                                                : owner_->wants_horizontal_lines();
+        if (line && !bottom_line_suppressed())
         {
             renderer.stroke_line(Point{bounds().left(), bounds().bottom()},
                                  Point{bounds().right(), bounds().bottom()},
@@ -1002,27 +1198,37 @@ private:
     }
 
     // Where a group header's template content goes: after the chevron, to the trailing padding.
-    [[nodiscard]] static float header_content_left(float row_left)
+    [[nodiscard]] static float header_content_left(float row_left, const Theme& theme)
     {
-        return row_left + GroupHeaderPadding.left + GroupExpanderSize + GroupHeaderSpacing;
+        const GroupHeaderMetrics metrics = group_metrics(theme);
+        return row_left + metrics.left + metrics.gutter + metrics.key_gap;
     }
-    [[nodiscard]] static float header_content_width(float row_width)
+    [[nodiscard]] static float header_content_width(float row_width, const Theme& theme)
     {
-        return std::max(0.0f, row_width - GroupHeaderPadding.horizontal() - GroupExpanderSize - GroupHeaderSpacing);
+        const GroupHeaderMetrics metrics = group_metrics(theme);
+        return std::max(0.0f, row_width - metrics.left - metrics.right - metrics.gutter - metrics.key_gap);
     }
 
     void draw_group_label(Renderer& renderer, const Theme& theme, Color text, float key_left, bool measured) const
     {
-        const std::size_t group = owner_->position_group(position_);
+        const GroupHeaderMetrics metrics = group_metrics(theme);
+        const std::size_t        group   = owner_->position_group(position_);
+        // A line of text 1 DIP above center, as in the cells.
+        const float lift = fluent_metrics(theme) ? 2.0f : 0.0f;
         renderer.draw_text(measured ? group_label_ : owner_->group_key(group),
-                           Rect{key_left, bounds().top(), measured ? label_width_ : 0.0f, bounds().height},
+                           Rect{key_left, bounds().top(), measured ? label_width_ : 0.0f, bounds().height - lift},
                            text,
                            group_key_style(theme));
         if (measured)
         {
+            // A disabled header's count is already in the disabled color.
+            const float opacity = owner_->is_enabled() ? group_count_opacity(theme) : 1.0f;
             renderer.draw_text(group_count_,
-                               Rect{key_left + label_width_ + GroupHeaderSpacing, bounds().top(), count_width_, bounds().height},
-                               text.with_alpha(text.a * GroupCountOpacity),
+                               Rect{key_left + label_width_ + metrics.count_gap,
+                                    bounds().top(),
+                                    count_width_,
+                                    bounds().height - lift},
+                               text.with_alpha(text.a * opacity),
                                cell_text_style(theme));
         }
     }
@@ -1056,7 +1262,6 @@ TableViewControl::TableViewControl() : list_(std::make_unique<VirtualListControl
     list_->set_accessibility(Accessibility{.decorative = true});
     list_->set_item_factory(
         [this](std::size_t i) -> std::unique_ptr<Element> { return std::make_unique<TableViewRow>(this, i); });
-    // VirtualList's own item height default (32) is not row_height_ (40).
     list_->set_item_height(row_height_);
 }
 
@@ -1076,6 +1281,7 @@ void TableViewControl::set_columns(std::vector<TableViewColumn> columns)
     sort_direction_ = TableViewSortDirection::None;
     resizing_       = detail::NoIndex;
     pressed_header_ = detail::NoIndex;
+    hovered_header_ = detail::NoIndex;
     header_cursor_  = detail::NoIndex;
     current_column_ = detail::NoIndex;
     clear_cells();
@@ -1156,7 +1362,8 @@ void TableViewControl::set_size_rows_to_content(bool on)
 
 void TableViewControl::set_row_height(float height)
 {
-    row_height_ = height;
+    row_height_    = height;
+    header_height_ = height;
     list_->set_item_height(height);
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
 }
@@ -1952,6 +2159,40 @@ float TableViewControl::trailing_frozen_width() const
     return width;
 }
 
+Thickness TableViewControl::lead_padding(std::size_t column, Thickness padding, const Theme& theme) const
+{
+    // Under grouping the first column's content lines up with the group keys.
+    if (column == 0 && !groups_.empty() && fluent_metrics(theme))
+    {
+        const GroupHeaderMetrics metrics = group_metrics(theme);
+        padding.left                     = metrics.left + metrics.gutter + metrics.key_gap;
+    }
+    return padding;
+}
+
+float TableViewControl::sort_indicator_room(std::size_t column, const Theme& theme) const
+{
+    if (column >= columns_.size())
+    {
+        return 0.0f;
+    }
+    if (fluent_metrics(theme))
+    {
+        return can_user_sort_columns_ && columns_[column].can_sort ? SortIndicatorSize + SortIndicatorGap : 0.0f;
+    }
+    return column == sort_column_ && sort_direction_ != TableViewSortDirection::None ? SortIndicatorSize : 0.0f;
+}
+
+bool TableViewControl::trailing_line_suppressed(std::size_t column) const
+{
+    if (column >= actual_widths_.size())
+    {
+        return false;
+    }
+    const float right = inner_rect().left() + column_left(column) + actual_widths_[column];
+    return std::abs(right - inner_rect().right()) < 0.5f;
+}
+
 float TableViewControl::scrolling_left() const
 {
     return inner_rect().left() + frozen_width();
@@ -2354,6 +2595,11 @@ bool TableViewControl::is_row_selected(std::size_t row) const
     return std::ranges::binary_search(selection_, row);
 }
 
+float TableViewControl::selection_opacity(std::size_t row) const
+{
+    return std::ranges::find(fading_rows_, row) != fading_rows_.end() ? selection_fade_ : 1.0f;
+}
+
 void TableViewControl::replace_selection(std::vector<std::size_t> rows)
 {
     std::erase_if(rows, [this](std::size_t row) { return row >= rows_.size(); });
@@ -2370,6 +2616,15 @@ void TableViewControl::replace_selection(std::vector<std::size_t> rows)
     if (rows == selection_)
     {
         return;
+    }
+    // The newly selected rows fade their ring in.
+    fading_rows_.clear();
+    std::ranges::set_difference(rows, selection_, std::back_inserter(fading_rows_));
+    selection_fade_ = 1.0f;
+    if (!fading_rows_.empty() && animations_enabled() && (theme_ == nullptr || theme_->animations_enabled))
+    {
+        selection_fade_ = 0.0f;
+        request_tick();
     }
     selection_ = std::move(rows);
     mark_dirty(DirtyFlags::Visual);
@@ -2689,8 +2944,8 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
 
     // Content widths for Auto and star columns: the header and the cells of the rows in view,
     // template cells at their own desired width.
-    const Thickness hpad         = header_padding(context.theme);
-    const Thickness cpad         = cell_padding(context.theme);
+    const Thickness cpad         = cell_padding(context.theme, row_height_);
+    const Thickness hpad         = cpad;
     const TextStyle header_style = header_text_style(context.theme);
     const TextStyle cell_style   = cell_text_style(context.theme);
     const float     body_height  = std::max(0.0f, available.height - header_height_);
@@ -2709,7 +2964,7 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
             continue;
         }
         float width = context.measurer.measure(columns_[c].header, header_style).width + hpad.horizontal() +
-                      (c == sort_column_ ? SortIndicatorSize : 0.0f);
+                      sort_indicator_room(c, context.theme);
         for (std::size_t p = first; p < last; ++p)
         {
             const std::size_t row = order_[p];
@@ -2720,13 +2975,17 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
             if (const RealizedRow* cells = realize_cells(row);
                 cells != nullptr && c < cells->cells.size() && cells->cells[c])
             {
-                width = std::max(width, cells->cells[c]->measure({Unbounded, row_height_}, context).width);
+                width = std::max(width,
+                                 cells->cells[c]->measure({Unbounded, row_height_}, context).width +
+                                     (fluent_metrics(context.theme) ? cpad.horizontal() : 0.0f));
                 continue;
             }
             const auto& text = rows_[row];
             if (c < text.size())
             {
-                width = std::max(width, context.measurer.measure(text[c], cell_style).width + cpad.horizontal());
+                width = std::max(width,
+                                 context.measurer.measure(text[c], cell_style).width +
+                                     lead_padding(c, cpad, context.theme).horizontal());
             }
         }
         natural_widths_[c] = std::ceil(width);
@@ -2781,8 +3040,9 @@ void TableViewControl::arrange_override(const Rect& outer, const ArrangeContext&
             header_text_.push_back(columns_[c].header);
             continue;
         }
-        const float indicator = c == sort_column_ ? SortIndicatorSize : 0.0f;
-        const float room      = std::max(0.0f, actual_widths_[c] - header_padding(*theme_).horizontal() - indicator);
+        const float room = std::max(0.0f,
+                                    actual_widths_[c] - cell_padding(*theme_, row_height_).horizontal() -
+                                        sort_indicator_room(c, *theme_));
         header_text_.push_back(trim_to_width(columns_[c].header, header_text_style(*theme_), room, *measurer_));
     }
 
@@ -2818,36 +3078,23 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
     const Rect   header_rect{inner_rect().left(), inner_rect().top(), inner_rect().width, header_height_};
     // The tabular header colors only with the subtle-selection package (Theme::fluent()): `palette` is
     // not populated for the era themes, so their header keeps the menu surface.
-    const bool  subtle      = detail::controls(theme).list_item_subtle_selection;
-    const Color header_bg   = subtle ? theme.palette.tabular_header_background : theme.surfaces.menu;
-    const Color header_text = !is_enabled() ? theme.colors().text_disabled
-                              : subtle      ? theme.palette.text_fill_secondary
-                                            : theme.surfaces.menu_text;
-    // The sort chevron is in the primary text color.
+    const bool  subtle    = detail::controls(theme).list_item_subtle_selection;
+    const bool  contrast  = fluent_contrast(theme);
+    const Color header_bg = subtle ? theme.palette.tabular_header_background : theme.surfaces.menu;
+    // The sort chevron of the era packs is in their menu text color.
     const Color chevron = !is_enabled() ? theme.colors().text_disabled
-                          : subtle      ? theme.palette.text_fill_primary
+                          : subtle      ? theme.palette.text_fill_secondary
                                         : theme.surfaces.menu_text;
     // The strip follows the border's rounded top corners: a rounded band clipped to its top half,
     // then the rest square, so a translucent fill never covers a pixel twice.
     const float inner_radius = std::min(std::max(0.0f, theme.corner_radius - BorderThickness), header_rect.height * 0.5f);
-    if (inner_radius > 0.0f)
+    if (header_bg.a > 0.0f)
     {
-        renderer.push_clip(Rect{header_rect.left(), header_rect.top(), header_rect.width, inner_radius});
-        renderer.fill_rounded_rect(Rect{header_rect.left(), header_rect.top(), header_rect.width, 2.0f * inner_radius},
-                                   inner_radius,
-                                   header_bg);
-        renderer.pop_clip();
+        fill_top_corners(renderer, header_rect, inner_radius, true, true, header_bg);
     }
-    renderer.fill_rounded_rect(Rect{header_rect.left(),
-                                    header_rect.top() + inner_radius,
-                                    header_rect.width,
-                                    header_rect.height - inner_radius},
-                               0.0f,
-                               header_bg);
 
-    const Thickness padding     = header_padding(theme);
+    const Thickness padding     = cell_padding(theme, row_height_);
     const TextStyle style       = header_text_style(theme);
-    const bool      vertical    = wants_vertical_lines();
     const Color     line_color  = grid_line_color(theme);
     const auto      draw_header = [&](std::size_t c)
     {
@@ -2855,17 +3102,50 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
         {
             return;
         }
-        const float left      = inner_rect().left() + column_left(c);
-        const float width     = actual_widths_[c];
-        const bool  sorted    = c == sort_column_ && sort_direction_ != TableViewSortDirection::None;
-        const float indicator = sorted ? SortIndicatorSize : 0.0f;
-        const Rect  text_rect{left + padding.left,
-                              header_rect.top(),
-                              std::max(0.0f, width - padding.horizontal() - indicator),
-                              header_rect.height};
+        const float left  = inner_rect().left() + column_left(c);
+        const float width = actual_widths_[c];
+        const Rect  cell{left, header_rect.top(), width, header_rect.height};
+        const bool  sortable = can_user_sort_columns_ && columns_[c].can_sort;
+        const bool  pressed  = is_enabled() && pressed_header_ == c;
+        const bool  hot      = is_enabled() && (pressed || hovered_header_ == c);
+        const bool  trailing = trailing_line_suppressed(c);
+        const bool  leading  = std::abs(left - inner_rect().left()) < 0.5f;
+        // A sortable header shows its press. Under high contrast it is a button face that turns
+        // Highlight under the pointer.
+        if (subtle && sortable && pressed)
+        {
+            fill_top_corners(renderer, cell, inner_radius, leading, trailing, theme.palette.subtle_fill_tertiary);
+        }
+        else if (contrast && sortable)
+        {
+            fill_top_corners(renderer,
+                             cell,
+                             inner_radius,
+                             leading,
+                             trailing,
+                             hot ? theme.colors().selection : theme.button_normal.background);
+        }
+        const Color text = !is_enabled()                 ? theme.colors().text_disabled
+                           : subtle                      ? theme.palette.text_fill_secondary
+                           : contrast && sortable && hot ? theme.colors().selection_text
+                           : contrast && sortable        ? theme.button_normal.text
+                                                         : theme.surfaces.menu_text;
+
+        const bool sorted  = c == sort_column_ && sort_direction_ != TableViewSortDirection::None;
+        Rect       caption = text_rect(cell, padding, theme, false);
+        caption.width      = std::max(0.0f, caption.width - sort_indicator_room(c, theme));
         // The trimmed caption from arrange(); the raw one before the first arrange.
-        renderer.draw_text(c < header_text_.size() ? header_text_[c] : columns_[c].header, text_rect, header_text, style);
-        if (sorted)
+        renderer.draw_text(c < header_text_.size() ? header_text_[c] : columns_[c].header, caption, text, style);
+        if (sorted && fluent_metrics(theme))
+        {
+            // The arrow in the header's text color, at the trailing end of the padded content.
+            const Rect box{cell.right() - padding.right - SortIndicatorSize,
+                           header_rect.top() + (header_rect.height - SortIndicatorSize) * 0.5f,
+                           SortIndicatorSize,
+                           SortIndicatorSize};
+            draw_sort_arrow(renderer, box, sort_direction_ == TableViewSortDirection::Descending, text);
+        }
+        else if (sorted)
         {
             // The chevron sits on the header's trailing edge, in its own box.
             const Rect box{left + width - SortIndicatorSize,
@@ -2879,7 +3159,8 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
                       SortIndicatorGlyphSize,
                       theme.icon_font_family);
         }
-        if (vertical)
+        // The header separators show whatever the grid lines are, except where the border is.
+        if (!trailing)
         {
             renderer.stroke_line(Point{left + width, header_rect.top()},
                                  Point{left + width, header_rect.bottom()},
@@ -2888,18 +3169,28 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
         }
         if (c == resizing_)
         {
-            // The accent line on the divider being dragged.
-            renderer.stroke_line(Point{left + width, header_rect.top()},
-                                 Point{left + width, header_rect.bottom()},
-                                 subtle ? theme.colors().accent : theme.colors().selection,
-                                 2.0f);
+            // The line on the divider being dragged.
+            if (subtle || contrast)
+            {
+                renderer.stroke_line(Point{left + width, header_rect.top()},
+                                     Point{left + width, header_rect.bottom()},
+                                     subtle ? theme.palette.control_strong_stroke_default : theme.colors().selection,
+                                     1.0f);
+            }
+            else
+            {
+                renderer.stroke_line(Point{left + width, header_rect.top()},
+                                     Point{left + width, header_rect.bottom()},
+                                     theme.colors().selection,
+                                     2.0f);
+            }
         }
     };
 
     for_each_column_in_paint_order(renderer, header_rect.top(), header_rect.height, draw_header);
     renderer.stroke_line(Point{inner_rect().left(), header_rect.bottom()},
                          Point{inner_rect().right(), header_rect.bottom()},
-                         subtle ? theme.palette.tabular_grid_line : theme.surfaces.separator_dark,
+                         line_color,
                          1.0f);
 
     list_->render(renderer, context);
@@ -3065,6 +3356,17 @@ bool TableViewControl::pointer_override(const PointerEvent& e)
         bounds().contains(e.position) && !editor_->bounds().contains(e.position) && !commit_edit())
     {
         return false;
+    }
+
+    // The header under the pointer, for its hover look.
+    if (e.action == PointerAction::Move || e.action == PointerAction::Leave)
+    {
+        const std::size_t hovered = e.action == PointerAction::Leave ? detail::NoIndex : header_at(e.position);
+        if (hovered != hovered_header_)
+        {
+            hovered_header_ = hovered;
+            mark_dirty(DirtyFlags::Visual);
+        }
     }
 
     const bool in_header = header_at(e.position) != detail::NoIndex;
@@ -3595,6 +3897,19 @@ void TableViewControl::for_each_child(ChildVisitor visit) const
 
 void TableViewControl::tick_override(Duration delta)
 {
+    if (selection_fade_ < 1.0f)
+    {
+        selection_fade_ = std::min(1.0f, selection_fade_ + static_cast<float>(animation_delta(delta) / SelectionFadeTime));
+        mark_dirty(DirtyFlags::Visual);
+        if (selection_fade_ < 1.0f)
+        {
+            request_tick();
+        }
+        else
+        {
+            fading_rows_.clear();
+        }
+    }
     if (hbar_.update(delta))
     {
         mark_dirty(DirtyFlags::Visual);

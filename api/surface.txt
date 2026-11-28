@@ -9755,7 +9755,7 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     std::vector<TableColumn<std::type_identity_t<T>>> columns {}
     TwoWayField<std::optional<std::size_t>> selected_row {}
     Binding<std::vector<std::size_t>> selected_indices {}
-    Binding<float> row_height {40.0f}
+    Binding<float> row_height {32.0f}
     Binding<bool> size_rows_to_content {false}
     Binding<SelectionMode> selection_mode {SelectionMode::Single}
     Binding<bool> can_user_sort_columns {true}

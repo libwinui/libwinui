@@ -99,7 +99,7 @@ TEST_CASE("TableView measures height as header_height + rows * row_height when u
 
     const Size desired = grid.measure({Unbounded, Unbounded}, m, theme);
     REQUIRE_THAT(desired.width, WithinAbs(300.0 + 2.0 * Border, 1e-3));               // 100+60+140
-    REQUIRE_THAT(desired.height, WithinAbs(40.0 + 10.0 * 20.0 + 2.0 * Border, 1e-3)); // default header height 40
+    REQUIRE_THAT(desired.height, WithinAbs(20.0 + 10.0 * 20.0 + 2.0 * Border, 1e-3)); // the header is a row tall
 }
 
 TEST_CASE("TableView header/body split at arrange()", "[data-grid]")
@@ -118,9 +118,8 @@ TEST_CASE("TableView header/body split at arrange()", "[data-grid]")
     TestRenderer r;
     grid.render(r, theme);
 
-    REQUIRE(r.count_of<FillRoundedRect>() >= 2); // the header strip, its rounded top and the rest
     REQUIRE(r.count_of<StrokeLine>() >= 1);
-    REQUIRE(r.count_of<PushClip>() == 2); // the header's rounded top and the internal VirtualList's body clip
+    REQUIRE(r.count_of<PushClip>() == 1); // the internal VirtualList's body clip; the header band is transparent
 }
 
 TEST_CASE("The table's border is drawn inside its bounds, with the header and rows within it", "[data-grid][render]")
@@ -175,6 +174,7 @@ TEST_CASE("Header renders each column's label", "[data-grid][render]")
     TableViewControl grid;
     grid.set_columns(make_columns());
     grid.set_rows(make_rows(5));
+    grid.set_can_user_sort_columns(false); // a sortable 60 DIP header trims "Age" to make room for the arrow
     (void)grid.measure({320, 200}, m, theme);
     grid.arrange({0, 0, 320, 200});
 
@@ -402,14 +402,14 @@ TEST_CASE("Clicking a realized row selects it", "[data-grid][input]")
     grid.set_columns(make_columns());
     grid.set_rows(make_rows(20));
     grid.set_row_height(20.0f);
-    (void)grid.measure({320, 140}, m, theme); // header 40 + 100px body
+    (void)grid.measure({320, 140}, m, theme); // a 20 DIP header, as tall as a row
     grid.arrange({0, 0, 320, 140});
 
     int calls = 0;
     grid.on_selection_changed([&](std::optional<std::size_t>) { ++calls; });
 
-    // Body starts at y=40; row 1 occupies [60, 80).
-    const Point p{10.0f, 65.0f};
+    // Body starts at y=21; row 1 occupies [41, 61).
+    const Point p{10.0f, 45.0f};
     grid.handle_pointer({p, PointerButton::Left, PointerAction::Down});
     grid.handle_pointer({p, PointerButton::Left, PointerAction::Up});
 
@@ -466,8 +466,7 @@ TEST_CASE("A TableView with no rows is not focusable", "[data-grid][focus]")
     REQUIRE(grid.focusable());
 }
 
-TEST_CASE("Default row height (TableViewRowMinHeight, 40) is honored without an explicit set_row_height call",
-          "[data-grid][render]")
+TEST_CASE("The default row height, 32, is honored without an explicit set_row_height call", "[data-grid][render]")
 {
     HeadlessTextMeasurer m;
     Theme                theme = Theme::light();
@@ -477,7 +476,7 @@ TEST_CASE("Default row height (TableViewRowMinHeight, 40) is honored without an 
     grid.set_rows(make_rows(5));
 
     const Size desired = grid.measure({300, Unbounded}, m, theme);
-    REQUIRE_THAT(desired.height, WithinAbs(40.0 + 5.0 * 40.0 + 2.0 * Border, 1e-3));
+    REQUIRE_THAT(desired.height, WithinAbs(32.0 + 5.0 * 32.0 + 2.0 * Border, 1e-3));
 }
 
 TEST_CASE(
@@ -535,8 +534,8 @@ TEST_CASE("A header too wide for its column is trimmed with an ellipsis, one tha
     Theme                theme = Theme::light();
 
     TableViewControl grid;
-    // 60 - 2 * 8 header padding leaves 44 DIPs: four 7.7-DIP characters and the ellipsis.
-    grid.set_columns({{.header = "Department", .width = 60.0f}, {.header = "Name", .width = 100.0f}});
+    // 68 - 2 * 12 header padding leaves 44 DIPs: four 7.7-DIP characters and the ellipsis.
+    grid.set_columns({{.header = "Department", .width = 68.0f, .can_sort = false}, {.header = "Name", .width = 100.0f}});
     grid.set_rows({{"A", "B"}});
     (void)grid.measure({300, 200}, m, theme);
     grid.arrange({0, 0, 300, 200});
@@ -574,8 +573,8 @@ TEST_CASE("A cell too wide for its column is trimmed with an ellipsis", "[data-g
     Theme                theme = Theme::light();
 
     TableViewControl grid;
-    // 60 - 2 * 8 cell padding leaves 44 DIPs: four characters and the ellipsis.
-    grid.set_columns({{.header = "Team", .width = 60.0f}, {.header = "Name", .width = 100.0f}});
+    // 68 - 2 * 12 cell padding leaves 44 DIPs: four characters and the ellipsis.
+    grid.set_columns({{.header = "Team", .width = 68.0f}, {.header = "Name", .width = 100.0f}});
     grid.set_rows({{"Engineering", "Ada"}});
     (void)grid.measure({300, 200}, m, theme);
     grid.arrange({0, 0, 300, 200});
@@ -588,7 +587,7 @@ TEST_CASE("A cell too wide for its column is trimmed with an ellipsis", "[data-g
     REQUIRE(contains(texts, "Ada"));
 }
 
-TEST_CASE("A disabled grid draws its rows in the disabled text color and its selection border in the disabled color",
+TEST_CASE("A disabled grid draws its rows in the disabled text color and its selection in the disabled fills",
           "[data-grid][render]")
 {
     HeadlessTextMeasurer m;
@@ -599,6 +598,7 @@ TEST_CASE("A disabled grid draws its rows in the disabled text color and its sel
     grid.set_columns(make_columns());
     grid.set_rows(make_rows(2));
     grid.set_selected_row(0);
+    grid.tick(100ms); // the ring has faded in
     grid.set_row_height(20.0f);
     grid.set_enabled(false);
     (void)grid.measure({320, 200}, m, theme);
@@ -608,6 +608,7 @@ TEST_CASE("A disabled grid draws its rows in the disabled text color and its sel
     grid.render(r, theme);
 
     int cells = 0;
+    int fills = 0;
     for (const auto& cmd : r.commands)
     {
         if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && t->text.starts_with("Name "))
@@ -617,16 +618,133 @@ TEST_CASE("A disabled grid draws its rows in the disabled text color and its sel
         }
         if (const auto* s = std::get_if<StrokeRoundedRect>(&cmd); s != nullptr && s->color != theme.palette.tabular_grid_line)
         {
-            REQUIRE(s->color == theme.palette.text_fill_disabled);
+            REQUIRE(s->color == theme.palette.accent_fill_disabled);
         }
         if (const auto* f = std::get_if<FillRoundedRect>(&cmd))
         {
-            // Only the header strip is filled: no selected-row backplate.
-            REQUIRE(f->color == theme.palette.tabular_header_background);
+            REQUIRE(f->color == theme.palette.subtle_fill_secondary);
+            ++fills;
         }
     }
     REQUIRE(cells == 2);
+    REQUIRE(fills == 1);
     REQUIRE(selection_strokes(r, theme) == 1);
+}
+
+TEST_CASE("Row fills and the selection ring sit inset above the row's separator, and the ring fades in",
+          "[data-grid][render]")
+{
+    HeadlessTextMeasurer m;
+    const Theme          theme = Theme::light();
+    TableViewControl     grid;
+    grid.set_columns(make_columns());
+    grid.set_rows(make_rows(4));
+    grid.set_row_height(20.0f);
+    grid.set_alternating_rows(true);
+    (void)grid.measure({320, 200}, m, theme);
+    grid.arrange({0, 0, 320, 200});
+    const Rect  inner   = grid.bounds().inset(Thickness{Border});
+    const float row_top = inner.top() + 20.0f;
+    // Row `p`'s chrome: 3 in from the sides, 2 from the top, 3 from the bottom.
+    const auto chrome = [&](float p)
+    { return Rect{inner.left() + 3.0f, row_top + p * 20.0f + 2.0f, inner.width - 6.0f, 15.0f}; };
+    const auto fills_of = [&](Color color)
+    {
+        TestRenderer r;
+        grid.render(r, theme);
+        std::vector<FillRoundedRect> out;
+        for (const auto& cmd : r.commands)
+        {
+            if (const auto* f = std::get_if<FillRoundedRect>(&cmd); f != nullptr && f->color == color)
+            {
+                out.push_back(*f);
+            }
+        }
+        return out;
+    };
+    const Color band = theme.palette.tabular_row_alternating;
+    REQUIRE(fills_of(band).size() == 2);
+    CHECK(fills_of(band)[0].bounds == chrome(1.0f));
+    CHECK(fills_of(band)[0].radius == theme.corner_radius);
+
+    // Hovering the banded row replaces its band.
+    grid.handle_pointer({{inner.left() + 10.0f, row_top + 30.0f}, PointerButton::None, PointerAction::Move});
+    CHECK(fills_of(band).size() == 1);
+    CHECK(fills_of(theme.palette.subtle_fill_secondary).size() == 1);
+    grid.handle_pointer({{inner.left() + 10.0f, row_top + 30.0f}, PointerButton::None, PointerAction::Leave});
+
+    // The ring starts clear and is opaque after 83 ms; the fill sits inside it.
+    grid.set_selected_row(0);
+    const auto ring = [&]
+    {
+        TestRenderer r;
+        grid.render(r, theme);
+        for (const auto& cmd : r.commands)
+        {
+            if (const auto* s = std::get_if<StrokeRoundedRect>(&cmd);
+                s != nullptr && s->color.r == theme.colors().accent.r && s->color.g == theme.colors().accent.g &&
+                s->color.b == theme.colors().accent.b)
+            {
+                return std::optional<StrokeRoundedRect>{*s};
+            }
+        }
+        return std::optional<StrokeRoundedRect>{};
+    };
+    REQUIRE(ring());
+    CHECK(ring()->color.a == 0.0f);
+    CHECK(ring()->stroke_width == 1.0f);
+    grid.tick(40ms);
+    CHECK(ring()->color.a > 0.0f);
+    CHECK(ring()->color.a < theme.colors().accent.a);
+    grid.tick(50ms);
+    CHECK(ring()->color.a == theme.colors().accent.a);
+    CHECK(ring()->bounds == chrome(0.0f).inset(Thickness{0.5f}));
+    REQUIRE(fills_of(theme.palette.subtle_fill_secondary).size() == 1);
+    CHECK(fills_of(theme.palette.subtle_fill_secondary)[0].bounds == chrome(0.0f).inset(Thickness{1.0f}));
+}
+
+TEST_CASE("Under high contrast a row keeps its colors and shows hover and selection as a ring", "[data-grid][render]")
+{
+    const Theme theme = resolve_theme(ThemeRequest{.mode = ThemeMode::HighContrast, .variant = ThemeVariant::Fluent2},
+                                      OsThemeSnapshot{});
+    HeadlessTextMeasurer m;
+    TableViewControl     grid;
+    grid.set_columns(make_columns());
+    grid.set_rows(make_rows(3));
+    grid.set_row_height(20.0f);
+    grid.set_selected_row(0);
+    grid.tick(100ms);
+    (void)grid.measure({320, 200}, m, theme);
+    grid.arrange({0, 0, 320, 200});
+    const auto rings = [&]
+    {
+        TestRenderer r;
+        grid.render(r, theme);
+        std::vector<Color> out;
+        for (const auto& cmd : r.commands)
+        {
+            if (const auto* s = std::get_if<StrokeRoundedRect>(&cmd);
+                s != nullptr && s->stroke_width == 1.0f && s->color != theme.colors().text_disabled)
+            {
+                out.push_back(s->color);
+            }
+            if (const auto* f = std::get_if<FillRoundedRect>(&cmd))
+            {
+                CHECK(f->color != theme.colors().selection); // no Highlight fill
+            }
+            if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && t->text.starts_with("Name "))
+            {
+                CHECK(t->color == theme.colors().text);
+            }
+        }
+        return out;
+    };
+    CHECK(rings() == std::vector<Color>{theme.colors().selection});
+    const float top = grid.bounds().top() + Border + 20.0f;
+    grid.handle_pointer({{20.0f, top + 10.0f}, PointerButton::None, PointerAction::Move}); // the selected row
+    CHECK(rings() == std::vector<Color>{theme.button_normal.text});
+    grid.handle_pointer({{20.0f, top + 30.0f}, PointerButton::None, PointerAction::Move}); // the next one
+    CHECK(rings() == std::vector<Color>{theme.colors().selection, theme.colors().selection});
 }
 
 TEST_CASE(
@@ -713,7 +831,8 @@ void click(TableViewControl& grid, Point p, bool shift = false, bool ctrl = fals
 // The middle of body row `position` (in view order), for a grid with `row_height` rows.
 Point row_point(const Rect& bounds, std::size_t position, float row_height)
 {
-    return {bounds.left() + 10.0f, bounds.top() + 40.0f + (static_cast<float>(position) + 0.5f) * row_height};
+    // The header is as tall as a row.
+    return {bounds.left() + 10.0f, bounds.top() + row_height + (static_cast<float>(position) + 0.5f) * row_height};
 }
 
 // The middle of column `column`'s header.
@@ -724,7 +843,7 @@ Point header_point(const TableViewControl& grid, std::size_t column)
     {
         left += grid.column_actual_width(c);
     }
-    return {left + grid.column_actual_width(column) * 0.5f, grid.bounds().top() + 20.0f};
+    return {left + grid.column_actual_width(column) * 0.5f, grid.bounds().top() + grid.row_height() * 0.5f};
 }
 
 // Just inside column `column`'s trailing divider.
@@ -735,7 +854,7 @@ Point divider_point(const TableViewControl& grid, std::size_t column)
     {
         right += grid.column_actual_width(c);
     }
-    return {right - 2.0f, grid.bounds().top() + 20.0f};
+    return {right - 2.0f, grid.bounds().top() + grid.row_height() * 0.5f};
 }
 
 std::vector<std::string> column_text(const TableViewControl& grid, std::size_t column)
@@ -785,7 +904,7 @@ TEST_CASE("An Auto column is as wide as its header or its widest cell in view, w
     (void)lay_out(grid, 600.0f, 300.0f);
 
     TextStyle   style = light().text_style;
-    const float cell  = m.measure("A much longer cell", style).width + 16.0f; // 8 DIP padding either side
+    const float cell  = m.measure("A much longer cell", style).width + 24.0f; // 12 DIP padding either side
     REQUIRE_THAT(grid.column_actual_width(0), WithinAbs(std::ceil(cell), 1.0));
     REQUIRE_THAT(grid.column_actual_width(1), WithinAbs(60.0, 1e-3));
 }
@@ -880,7 +999,7 @@ TEST_CASE("Header clicks walk a column's sort cycle, sorting the view and not ro
     REQUIRE(column_text(grid, 0) == std::vector<std::string>{"Ada", "Alan", "Grace"});
 }
 
-TEST_CASE("A sort keeps the selected row selected and draws a chevron in the sorted header", "[data-grid][sort][render]")
+TEST_CASE("A sort keeps the selected row selected and draws an arrow in the sorted header", "[data-grid][sort][render]")
 {
     TableViewControl grid;
     grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 80.0f}});
@@ -892,15 +1011,51 @@ TEST_CASE("A sort keeps the selected row selected and draws a chevron in the sor
     REQUIRE_FALSE(grid.sort_by_column(1, TableViewSortDirection::Descending)); // no change
     REQUIRE(grid.selected_row() == 0);
     REQUIRE(grid.position_of_row(0) == 1); // Grace (85) is second after 100
-    (void)lay_out(grid, 400.0f, 300.0f);
+    const Rect inner = lay_out(grid, 400.0f, 300.0f);
 
-    const std::string down = "\xEE\xA5\xAE"; // U+E96E, the down chevron
-    const std::string up   = "\xEE\xA5\xAD"; // U+E96D
-    REQUIRE(contains(drawn_text(render(grid)), down));
-    REQUIRE_FALSE(contains(drawn_text(render(grid)), up));
+    const auto arrows = [&]
+    {
+        std::vector<DrawGeometry> out;
+        for (const auto& cmd : render(grid).commands)
+        {
+            if (const auto* g = std::get_if<DrawGeometry>(&cmd))
+            {
+                out.push_back(*g);
+            }
+        }
+        return out;
+    };
+    REQUIRE(arrows().size() == 1);
+    const DrawGeometry arrow = arrows()[0];
+    // In the header's text color, its 16 DIP box 12 DIP in from the header's trailing edge.
+    CHECK(arrow.fill == std::optional<Brush>{Brush{light().palette.text_fill_secondary}});
+    const Rect drawn = arrow.geometry.bounds();
+    CHECK(drawn.right() <= inner.left() + 180.0f - 12.0f + 0.01f);
+    CHECK(drawn.left() >= inner.left() + 180.0f - 12.0f - 16.0f - 0.01f);
+    REQUIRE(grid.sort_by_column(1, TableViewSortDirection::Ascending));
+    (void)lay_out(grid, 400.0f, 300.0f);
+    REQUIRE(arrows().size() == 1);
+    CHECK_THAT(arrows()[0].geometry.bounds().top(), WithinAbs(drawn.top(), 1e-3)); // the same box, flipped
+    CHECK(arrows()[0].geometry != arrow.geometry);
 
     REQUIRE(grid.clear_sort());
-    REQUIRE_FALSE(contains(drawn_text(render(grid)), down));
+    CHECK(arrows().empty());
+}
+
+TEST_CASE("A sortable header keeps room for the arrow after its caption", "[data-grid][render]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Sortable", .width = 1000.0f}, {.header = "Fixed", .width = 1000.0f, .can_sort = false}});
+    grid.set_rows({{"a", "b"}});
+    (void)lay_out(grid, 400.0f, 300.0f);
+    for (const auto& cmd : render(grid).commands)
+    {
+        if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && (t->text == "Sortable" || t->text == "Fixe"
+                                                                                                                 "d"))
+        {
+            CHECK(t->bounds.width == (t->text == "Sortable" ? 1000.0f - 24.0f - 20.0f : 1000.0f - 24.0f));
+        }
+    }
 }
 
 TEST_CASE("A column that cannot sort, or a table with sorting off, ignores header clicks", "[data-grid][sort]")
@@ -1020,12 +1175,12 @@ TEST_CASE("A frozen trailing column stays against the right edge while the other
     };
     // Pinned against the right edge from the start, and not moved by a scroll.
     const float total_x = text_x("42");
-    REQUIRE_THAT(total_x, WithinAbs(bounds.right() - 80.0f + 8.0f, 1e-3)); // 8 DIP cell padding
+    REQUIRE_THAT(total_x, WithinAbs(bounds.right() - 80.0f + 12.0f, 1e-3)); // 12 DIP cell padding
     const float name_x = text_x("Ada");
     grid.set_horizontal_offset(50.0f);
     REQUIRE_THAT(text_x("42"), WithinAbs(total_x, 1e-3));
     REQUIRE_THAT(text_x("Ada"), WithinAbs(name_x - 50.0, 1e-3));
-    REQUIRE_THAT(text_x("1"), WithinAbs(bounds.left() + 8.0f, 1e-3));
+    REQUIRE_THAT(text_x("1"), WithinAbs(bounds.left() + 12.0f, 1e-3));
 
     // The scrolling cells are clipped to the band between the two frozen ones.
     bool clipped = false;
@@ -1052,7 +1207,7 @@ TEST_CASE("A frozen trailing column stays against the right edge while the other
     grid.set_column_frozen_trailing(3, false);
     grid.set_column_frozen_trailing(2, true);
     grid.set_horizontal_offset(0.0f);
-    REQUIRE_THAT(text_x("London"), WithinAbs(bounds.left() + 260.0f + 8.0f, 1e-3));
+    REQUIRE_THAT(text_x("London"), WithinAbs(bounds.left() + 260.0f + 12.0f, 1e-3));
 }
 
 TEST_CASE("Resizing a column fixes the star columns before it, so its divider follows the drag", "[data-grid][input]")
@@ -1111,7 +1266,7 @@ TEST_CASE("SelectionMode None selects nothing, by click or key", "[data-grid][se
 
     int calls = 0;
     grid.on_selection_changed([&](std::optional<std::size_t>) { ++calls; });
-    click(grid, row_point(bounds, 2, 40.0f));
+    click(grid, row_point(bounds, 2, 32.0f));
     grid.handle_key(key_down(Key::ArrowDown));
     grid.handle_key(key_down(Key::Space));
     grid.set_selected_row(1);
@@ -1129,13 +1284,13 @@ TEST_CASE("SelectionMode Multiple toggles rows by click and Space and adds a ran
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{0}); // what Single had stays
     const Rect bounds = lay_out(grid, 320.0f, 400.0f);
 
-    click(grid, row_point(bounds, 0, 40.0f)); // toggles row 0 off
-    click(grid, row_point(bounds, 1, 40.0f));
-    click(grid, row_point(bounds, 3, 40.0f));
+    click(grid, row_point(bounds, 0, 32.0f)); // toggles row 0 off
+    click(grid, row_point(bounds, 1, 32.0f));
+    click(grid, row_point(bounds, 3, 32.0f));
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{1, 3});
-    click(grid, row_point(bounds, 5, 40.0f), /*shift=*/true); // anchor 3 is selected: 3..5 added
+    click(grid, row_point(bounds, 5, 32.0f), /*shift=*/true); // anchor 3 is selected: 3..5 added
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{1, 3, 4, 5});
-    click(grid, row_point(bounds, 1, 40.0f));
+    click(grid, row_point(bounds, 1, 32.0f));
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{3, 4, 5});
 
     ui::testing::set_focused(grid, true);
@@ -1153,13 +1308,13 @@ TEST_CASE("SelectionMode Extended selects alone, toggles with Ctrl and ranges wi
     grid.set_selection_mode(SelectionMode::Extended);
     const Rect bounds = lay_out(grid, 320.0f, 400.0f);
 
-    click(grid, row_point(bounds, 2, 40.0f));
+    click(grid, row_point(bounds, 2, 32.0f));
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{2});
-    click(grid, row_point(bounds, 4, 40.0f), false, /*ctrl=*/true);
+    click(grid, row_point(bounds, 4, 32.0f), false, /*ctrl=*/true);
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{2, 4});
-    click(grid, row_point(bounds, 1, 40.0f), /*shift=*/true); // anchor 4: 1..4, alone
+    click(grid, row_point(bounds, 1, 32.0f), /*shift=*/true); // anchor 4: 1..4, alone
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{1, 2, 3, 4});
-    click(grid, row_point(bounds, 5, 40.0f));
+    click(grid, row_point(bounds, 5, 32.0f));
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{5});
 
     ui::testing::set_focused(grid, true);
@@ -1190,6 +1345,28 @@ TEST_CASE("Selection follows the view order when the rows are sorted", "[data-gr
 
 // ---- grid lines, banding, empty state ----
 
+TEST_CASE("The header follows the row height, and cell text sits 12 DIP in and 1 DIP above center",
+          "[data-grid][layout]")
+{
+    for (const float height : {24.0f, 32.0f, 40.0f})
+    {
+        TableViewControl grid;
+        grid.set_columns({{.header = "Name", .width = 100.0f}});
+        grid.set_rows({{"Ada"}});
+        grid.set_row_height(height);
+        const Rect inner = lay_out(grid, 320.0f, 300.0f);
+        for (const auto& cmd : render(grid).commands)
+        {
+            if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && (t->text == "Name" || t->text == "Ada"))
+            {
+                const float top = t->text == "Name" ? inner.top() : inner.top() + height;
+                CHECK(t->bounds.left() == inner.left() + 12.0f);
+                CHECK_THAT(t->bounds.center().y, WithinAbs(top + height * 0.5f - 1.0f, 1e-3));
+            }
+        }
+    }
+}
+
 TEST_CASE("Grid lines follow GridLinesVisibility", "[data-grid][render]")
 {
     TableViewControl grid;
@@ -1203,11 +1380,57 @@ TEST_CASE("Grid lines follow GridLinesVisibility", "[data-grid][render]")
         grid.set_grid_lines_visibility(v);
         return render(grid).count_of<StrokeLine>();
     };
-    // The header's bottom edge is always drawn.
-    REQUIRE(lines(TableViewGridLinesVisibility::None) == 1);
-    REQUIRE(lines(TableViewGridLinesVisibility::Horizontal) == 1 + 2);       // one per row
-    REQUIRE(lines(TableViewGridLinesVisibility::Vertical) == 1 + 2 + 2 * 2); // header + each row, per column
+    // The header's bottom edge and its column separators are always drawn.
+    REQUIRE(lines(TableViewGridLinesVisibility::None) == 1 + 2);
+    REQUIRE(lines(TableViewGridLinesVisibility::Horizontal) == 1 + 2 + 2); // one per row
+    REQUIRE(lines(TableViewGridLinesVisibility::Vertical) == 1 + 2 + 2 * 2);
     REQUIRE(lines(TableViewGridLinesVisibility::All) == 1 + 2 + 2 + 2 * 2);
+}
+
+TEST_CASE("Lines that would land on the table's border are left out", "[data-grid][render]")
+{
+    using ui::operator""_fr;
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Rest", .width = 1_fr}});
+    grid.set_rows(make_rows(2));
+    grid.set_row_height(20.0f);
+    // The two rows fill the body exactly: the header and 2 rows, 20 DIP each, inside the border.
+    (void)lay_out(grid, 320.0f, 60.0f + 2.0f * Border);
+    grid.set_grid_lines_visibility(TableViewGridLinesVisibility::All);
+    // The header's bottom, one header separator, one row separator (the last row meets the
+    // border) and one vertical line per row: the star column's ends on the border.
+    REQUIRE(render(grid).count_of<StrokeLine>() == 1 + 1 + 1 + 2);
+}
+
+TEST_CASE("Only a sortable header shows its press, with the table's top corner rounded", "[data-grid][render]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 60.0f, .can_sort = false}});
+    grid.set_rows(make_rows(2));
+    (void)lay_out(grid, 320.0f, 300.0f);
+    const auto pressed_fills = [&]
+    {
+        std::vector<FillRoundedRect> out;
+        for (const auto& cmd : render(grid).commands)
+        {
+            if (const auto* f = std::get_if<FillRoundedRect>(&cmd);
+                f != nullptr && f->color == light().palette.subtle_fill_tertiary)
+            {
+                out.push_back(*f);
+            }
+        }
+        return out;
+    };
+    REQUIRE(pressed_fills().empty());
+    grid.handle_pointer({header_point(grid, 1), PointerButton::Left, PointerAction::Down});
+    REQUIRE(pressed_fills().empty());
+    grid.handle_pointer({header_point(grid, 1), PointerButton::Left, PointerAction::Up});
+    grid.handle_pointer({header_point(grid, 0), PointerButton::Left, PointerAction::Down});
+    const std::vector<FillRoundedRect> fills = pressed_fills();
+    REQUIRE(fills.size() == 1);
+    CHECK(fills[0].radius > 0.0f);
+    CHECK(fills[0].bounds.left() == grid.bounds().left() + Border);
+    CHECK(fills[0].bounds.right() > grid.bounds().left() + Border + 100.0f); // pushed past the square side
 }
 
 TEST_CASE("Alternating rows band every second row with the tabular token or the given color", "[data-grid][render]")
@@ -1248,7 +1471,7 @@ TEST_CASE("The empty content shows, centered in the body, only while there are n
     const Rect bounds = lay_out(grid, 320.0f, 300.0f);
 
     REQUIRE(contains(drawn_text(render(grid)), "Nothing here"));
-    const Rect body{bounds.left(), bounds.top() + 40.0f, bounds.width, bounds.height - 40.0f};
+    const Rect body{bounds.left(), bounds.top() + 32.0f, bounds.width, bounds.height - 32.0f};
     REQUIRE_THAT(text->bounds().center().x, WithinAbs(body.center().x, 0.5));
     REQUIRE_THAT(text->bounds().center().y, WithinAbs(body.center().y, 0.5));
 
@@ -1264,7 +1487,58 @@ TEST_CASE("The empty content shows, centered in the body, only while there are n
     REQUIRE(children == 1);
 }
 
-TEST_CASE("The header is SemiBold under the tabular row model", "[data-grid][render]")
+TEST_CASE("Under high contrast a sortable header is a button face that turns Highlight under the pointer",
+          "[data-grid][render]")
+{
+    const Theme theme = resolve_theme(ThemeRequest{.mode = ThemeMode::HighContrast, .variant = ThemeVariant::Fluent2},
+                                      OsThemeSnapshot{});
+    REQUIRE(theme.high_contrast);
+    REQUIRE_FALSE(ui::detail::controls(theme).list_item_subtle_selection);
+    HeadlessTextMeasurer m;
+    TableViewControl     grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 60.0f, .can_sort = false}});
+    grid.set_rows(make_rows(2));
+    (void)grid.measure({320, 300}, m, theme);
+    grid.arrange({0, 0, 320, 300});
+    const auto header_colors = [&](const std::string& caption)
+    {
+        TestRenderer r;
+        grid.render(r, theme);
+        Color text{};
+        int   faces = 0;
+        for (const auto& cmd : r.commands)
+        {
+            if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && t->text == caption)
+            {
+                text = t->color;
+            }
+            // A header cell's fill, not the band behind the whole strip.
+            if (const auto* f = std::get_if<FillRoundedRect>(&cmd);
+                f != nullptr && f->bounds.top() < 40.0f && f->bounds.width < 200.0f &&
+                (f->color == theme.button_normal.background || f->color == theme.colors().selection))
+            {
+                ++faces;
+            }
+        }
+        return std::pair{text, faces};
+    };
+    CHECK(header_colors("Name") == std::pair{theme.button_normal.text, 1});
+    CHECK(header_colors("Age").first == theme.surfaces.menu_text);
+    grid.handle_pointer({header_point(grid, 0), PointerButton::None, PointerAction::Move});
+    CHECK(header_colors("Name") == std::pair{theme.colors().selection_text, 1});
+    // The grid lines are GrayText.
+    TestRenderer r;
+    grid.render(r, theme);
+    for (const auto& cmd : r.commands)
+    {
+        if (const auto* l = std::get_if<StrokeLine>(&cmd))
+        {
+            CHECK(l->color == theme.colors().text_disabled);
+        }
+    }
+}
+
+TEST_CASE("The header text has the cells' weight", "[data-grid][render]")
 {
     TableViewControl grid;
     grid.set_columns({{.header = "Name", .width = 100.0f}});
@@ -1274,7 +1548,7 @@ TEST_CASE("The header is SemiBold under the tabular row model", "[data-grid][ren
     {
         if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr)
         {
-            REQUIRE(t->style.weight == (t->text == "Name" ? FontWeight::SemiBold : FontWeight::Regular));
+            REQUIRE(t->style.weight == FontWeight::Regular);
         }
     }
 }
@@ -1344,7 +1618,7 @@ TEST_CASE("The TableView spec defaults to 40 DIP rows and all grid lines", "[dat
         .columns = {{.header = "Name", .width = 100.0f, .text = [](const std::string& s) { return s; }}},
         .control = table,
     });
-    REQUIRE(table->row_height() == 40.0f);
+    REQUIRE(table->row_height() == 32.0f);
     REQUIRE(table->grid_lines_visibility() == TableViewGridLinesVisibility::All);
     REQUIRE(table->selection_mode() == SelectionMode::Single);
     REQUIRE(table->selected_row() == std::nullopt);
@@ -1390,7 +1664,7 @@ Point cell_point(const TableViewControl& grid, std::size_t position, std::size_t
         left += grid.column_actual_width(c);
     }
     return {left + grid.column_actual_width(column) * 0.5f,
-            grid.bounds().top() + 40.0f + (static_cast<float>(position) + 0.5f) * 40.0f};
+            grid.bounds().top() + 32.0f + (static_cast<float>(position) + 0.5f) * 32.0f};
 }
 
 void double_click(TableViewControl& grid, Point p)
@@ -1428,12 +1702,12 @@ TEST_CASE("A cell factory builds Elements for the cells in view only, drawn inst
             ++built;
             return std::make_unique<TextControl>("Badge for row number " + std::to_string(row));
         });
-    (void)lay_out(grid, 400.0f, 200.0f); // 160 DIP of body: rows 0..3 in view
+    (void)lay_out(grid, 400.0f, 200.0f); // 166 DIP of body: rows 0..5 in view
 
     REQUIRE(grid.cell_element(0, 1) != nullptr);
     REQUIRE(grid.cell_element(0, 0) == nullptr); // a text cell
     REQUIRE(grid.cell_element(30, 1) == nullptr);
-    REQUIRE(built <= 5);
+    REQUIRE(built <= 7);
     REQUIRE(grid.cell_element(0, 1)->parent() == &grid);
 
     // An Auto column is as wide as its template content.
@@ -1457,7 +1731,7 @@ TEST_CASE("A cell factory builds Elements for the cells in view only, drawn inst
     REQUIRE(grid.cell_element(0, 1) == nullptr);
     // The list and one cell for each row in view.
     REQUIRE(child_count(grid) >= 1 + 4);
-    REQUIRE(child_count(grid) <= 1 + 5);
+    REQUIRE(child_count(grid) <= 1 + 7);
 }
 
 TEST_CASE("Template cells take pointer input and focus, and are automation children", "[data-grid][template]")
@@ -1526,8 +1800,8 @@ TEST_CASE("Rows sized to their content grow to fit wrapped text and template cel
         REQUIRE(row != nullptr);
         return row->bounds().height;
     };
-    REQUIRE_THAT(row_height(0), WithinAbs(40.0, 1e-3)); // row_height() is the least
-    REQUIRE(row_height(1) > 40.0f);                     // the wrapped note
+    REQUIRE_THAT(row_height(0), WithinAbs(32.0, 1e-3)); // row_height() is the least
+    REQUIRE(row_height(1) > 32.0f);                     // the wrapped note
     REQUIRE_THAT(row_height(2), WithinAbs(90.0, 1e-3)); // the template cell's own height
 
     // The wrapped text is drawn whole, wrapping in its cell.
@@ -1536,7 +1810,7 @@ TEST_CASE("Rows sized to their content grow to fit wrapped text and template cel
     {
         if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && t->text.starts_with("a much longer note"))
         {
-            wrapped = t->style.wrapping == TextWrapping::Wrap && t->bounds.height > 40.0f;
+            wrapped = t->style.wrapping == TextWrapping::Wrap && t->bounds.height > 32.0f;
         }
     }
     REQUIRE(wrapped);
@@ -1544,7 +1818,7 @@ TEST_CASE("Rows sized to their content grow to fit wrapped text and template cel
     // Off again, every row is row_height() tall and the text is trimmed.
     grid.set_size_rows_to_content(false);
     (void)lay_out(grid, 400.0f, 400.0f);
-    REQUIRE_THAT(row_height(1), WithinAbs(40.0, 1e-3));
+    REQUIRE_THAT(row_height(1), WithinAbs(32.0, 1e-3));
 }
 
 TEST_CASE("Automation sees a data grid of header items, rows and cells", "[data-grid][automation]")
@@ -1578,7 +1852,7 @@ TEST_CASE("Automation sees a data grid of header items, rows and cells", "[data-
     REQUIRE(cell != nullptr);
     REQUIRE(automation_parent(*cell) == top[2]);
     REQUIRE(ui::automation_providers(*cell).grid_item->grid_item_container() == &grid);
-    REQUIRE(cell->bounds() == Rect{grid.bounds().left() + Border, top[2]->bounds().top(), 100.0f, 40.0f});
+    REQUIRE(cell->bounds() == Rect{grid.bounds().left() + Border, top[2]->bounds().top(), 100.0f, 32.0f});
 
     // TableItem names the column header; Table lists them all.
     std::vector<Element*> header_items;
@@ -1823,7 +2097,7 @@ TEST_CASE("Left and Right move the current column while editing is possible, and
 
     // The ring goes round the current cell, not the grid.
     (void)lay_out(grid, 400.0f, 300.0f);
-    const Rect cell{grid.bounds().left() + Border, grid.bounds().top() + Border + 40.0f, 300.0f, 40.0f};
+    const Rect cell{grid.bounds().left() + Border, grid.bounds().top() + Border + 32.0f, 300.0f, 32.0f};
     bool       cell_ring = false;
     bool       grid_ring = false;
     for (const auto& cmd : render(grid).commands)
@@ -2221,7 +2495,7 @@ TEST_CASE("A group header draws its chevron, key and count, and a click collapse
     }
     REQUIRE(chevrons == 3); // one per header
 
-    click(grid, row_point(grid.bounds(), 0, 40.0f));
+    click(grid, row_point(grid.bounds(), 0, 32.0f));
     REQUIRE_FALSE(grid.is_group_expanded(0));
     REQUIRE(grid.position_of_row(0) == std::nullopt);
     REQUIRE(grid.position_count() == 6);
@@ -2233,6 +2507,70 @@ TEST_CASE("A group header draws its chevron, key and count, and a click collapse
     REQUIRE(grid.position_count() == 3);
     grid.expand_all_groups();
     REQUIRE(grid.position_count() == 8);
+}
+
+TEST_CASE("A group header has no band, a regular key, a lighter count and an inset hover fill, and the rows line up",
+          "[data-grid][group][render]")
+{
+    TableViewControl grid;
+    fill_grouped(grid);
+    grid.set_selection_mode(SelectionMode::None);
+    const Rect  inner      = lay_out(grid, 400.0f, 400.0f);
+    const Theme theme      = light();
+    const auto  check_text = [&](const TestRenderer& r)
+    {
+        for (const auto& cmd : r.commands)
+        {
+            const auto* t = std::get_if<DrawTextRun>(&cmd);
+            if (t == nullptr)
+            {
+                continue;
+            }
+            if (t->text == "Beta" && t->bounds.top() < inner.top() + 64.0f)
+            {
+                // Padding 4, a 12 DIP gutter and 4 to the key.
+                CHECK(t->bounds.left() == inner.left() + 20.0f);
+                CHECK(t->style.weight == FontWeight::Regular);
+                CHECK(t->color == theme.palette.text_fill_primary);
+            }
+            if (t->text == "(2)")
+            {
+                CHECK(t->color.a == theme.palette.text_fill_primary.a * 0.7f);
+            }
+            if (t->text == "d")
+            {
+                CHECK(t->bounds.left() == inner.left() + 20.0f); // under the key
+            }
+        }
+    };
+    const TestRenderer resting = render(grid);
+    check_text(resting);
+    CHECK(resting.count_of<FillRoundedRect>() == 0);
+
+    // The first group header sits right under the 32 DIP column header.
+    grid.handle_pointer({{inner.left() + 50.0f, inner.top() + 48.0f}, PointerButton::None, PointerAction::Move});
+    std::vector<FillRoundedRect> fills;
+    for (const auto& cmd : render(grid).commands)
+    {
+        if (const auto* f = std::get_if<FillRoundedRect>(&cmd))
+        {
+            fills.push_back(*f);
+        }
+    }
+    REQUIRE(fills.size() == 1);
+    CHECK(fills[0].color == theme.palette.subtle_fill_secondary);
+    CHECK(fills[0].bounds == Rect{inner.left(), inner.top() + 32.0f + 2.0f, inner.width, 27.0f});
+    CHECK(fills[0].radius == theme.corner_radius);
+
+    // A disabled count is in the disabled color, not dimmed again.
+    grid.set_enabled(false);
+    for (const auto& cmd : render(grid).commands)
+    {
+        if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && t->text == "(2)")
+        {
+            CHECK(t->color == theme.colors().text_disabled);
+        }
+    }
 }
 
 TEST_CASE("The keyboard walks group headers: Left collapses, Right expands, Space and Enter toggle",
@@ -2278,14 +2616,14 @@ TEST_CASE("A range selection skips group headers and hidden rows", "[data-grid][
     grid.set_selection_mode(SelectionMode::Extended);
     const Rect bounds = lay_out(grid, 400.0f, 400.0f);
 
-    click(grid, row_point(bounds, 1, 40.0f));                 // d
-    click(grid, row_point(bounds, 7, 40.0f), /*shift=*/true); // e: through Alpha
+    click(grid, row_point(bounds, 1, 32.0f));                 // d
+    click(grid, row_point(bounds, 7, 32.0f), /*shift=*/true); // e: through Alpha
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{0, 1, 2, 3, 4});
 
     grid.set_group_expanded(1, false); // Alpha: positions now Beta, d, c, Alpha, Gamma, e
     (void)lay_out(grid, 400.0f, 400.0f);
-    click(grid, row_point(bounds, 1, 40.0f));
-    click(grid, row_point(bounds, 5, 40.0f), /*shift=*/true);
+    click(grid, row_point(bounds, 1, 32.0f));
+    click(grid, row_point(bounds, 5, 32.0f), /*shift=*/true);
     REQUIRE(grid.selected_rows() == std::vector<std::size_t>{0, 2, 4});
 }
 
@@ -2578,7 +2916,7 @@ TEST_CASE("A column's tool_tip gives each cell its own tip", "[data-grid][spec]"
     const auto cell = [&](std::size_t row, std::size_t column)
     {
         return Point{header_point(*table, column).x,
-                     table->bounds().top() + 40.0f + table->row_height() * (static_cast<float>(row) + 0.5f)};
+                     table->bounds().top() + table->row_height() + table->row_height() * (static_cast<float>(row) + 0.5f)};
     };
     CHECK(table->tool_tip_at(cell(0, 0)) == "Item a");
     CHECK(table->tool_tip_at(cell(1, 0)) == "Item b");
@@ -2605,7 +2943,7 @@ TEST_CASE("A group header template builds each header's content in view from its
     REQUIRE(second != nullptr);
     CHECK(first->text() == "Group One");
     CHECK(second->text() == "Group Two");
-    CHECK(first->bounds().left() > table->bounds().left() + 24.0f); // after the chevron
+    CHECK(first->bounds().left() >= table->bounds().left() + 20.0f); // after the chevron
 }
 
 TEST_CASE("The current group's header pins under the column headers while its rows scroll", "[data-grid][group][sticky]")

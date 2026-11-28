@@ -215,8 +215,8 @@ TEST_CASE("A TableView's item_context_menu gets the row's item and selects it", 
     ui.layout({600, 400});
     const Rect body = table->bounds();
 
-    // The header is 40 tall; the second row starts 20 below it.
-    REQUIRE(right_click(ui, Point{body.left() + 30.0f, body.top() + 40.0f + 30.0f + 3.0f}));
+    // The header is a row tall; the second row starts 20 below it.
+    REQUIRE(right_click(ui, Point{body.left() + 30.0f, body.top() + 20.0f + 30.0f + 3.0f}));
     CHECK(table->selected_row() == 1);
     press(ui, Key::Enter);
     CHECK(ran == "beta");
