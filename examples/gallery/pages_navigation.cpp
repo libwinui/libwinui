@@ -476,13 +476,16 @@ struct NavigationShellState
 // The data-binding card's Category model.
 struct Category
 {
-    const char*   name;
-    ui::IconGlyph glyph;
-    const char*   tool_tip;
+    const char*      name;
+    ui::IconGlyph    glyph;
+    const char*      tool_tip;
+    ui::NavEntryKind kind = ui::NavEntryKind::Item;
 };
-constexpr std::array<Category, 4> Categories{{
+constexpr std::array<Category, 6> Categories{{
     {"Category 1", Home, "This is category 1"},
     {"Category 2", Keyboard, "This is category 2"},
+    {"", {}, "", ui::NavEntryKind::Separator},
+    {"More categories", {}, "", ui::NavEntryKind::Header},
     {"Category 3", Library, "This is category 3"},
     {"Category 4", Mail, "This is category 4"},
 }};
@@ -698,13 +701,16 @@ ui::Spec navigation_view_page(Context& ctx)
                     .code    = R"cpp(
                         struct Category
                         {
-                            std::string   name;
-                            ui::IconGlyph glyph;
-                            std::string   tool_tip;
+                            std::string      name;
+                            ui::IconGlyph    glyph;
+                            std::string      tool_tip;
+                            ui::NavEntryKind kind = ui::NavEntryKind::Item;
                         };
                         std::vector<Category> categories{
                             {"Category 1", ui::IconGlyph{0xE10F}, "This is category 1"},
                             {"Category 2", ui::IconGlyph{0xE144}, "This is category 2"},
+                            {"", {}, "", ui::NavEntryKind::Separator},
+                            {"More categories", {}, "", ui::NavEntryKind::Header},
                             {"Category 3", ui::IconGlyph{0xE1D3}, "This is category 3"},
                             {"Category 4", ui::IconGlyph{0xE119}, "This is category 4"},
                         };
@@ -715,8 +721,12 @@ ui::Spec navigation_view_page(Context& ctx)
                         for (const Category& c : categories)
                         {
                             ui::NavList::Entry entry{.text = c.name, .key = c.name};
-                            entry.icon    = c.glyph;
-                            entry.tool_tip = c.tool_tip;
+                            entry.kind = c.kind;
+                            if (c.kind == ui::NavEntryKind::Item)
+                            {
+                                entry.icon     = c.glyph;
+                                entry.tool_tip = c.tool_tip;
+                            }
                             items.entries.push_back(std::move(entry));
                         }
 
@@ -747,8 +757,12 @@ ui::Spec navigation_view_page(Context& ctx)
                                 for (const Category& c : Categories)
                                 {
                                     ui::NavList::Entry entry{.text = c.name, .key = c.name};
-                                    entry.icon    = c.glyph;
-                                    entry.tool_tip = c.tool_tip;
+                                    entry.kind = c.kind;
+                                    if (c.kind == ui::NavEntryKind::Item)
+                                    {
+                                        entry.icon     = c.glyph;
+                                        entry.tool_tip = c.tool_tip;
+                                    }
                                     items.entries.push_back(std::move(entry));
                                 }
                                 return ui::Spec{ui::NavigationShell{
