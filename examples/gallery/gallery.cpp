@@ -935,14 +935,27 @@ ui::Spec search_results_page(std::string query, Context& ctx)
     const std::string            header = "Results for \"" + query + "\"";
     if (hits.empty())
     {
-        return ui::VerticalStack{
-            .spacing         = 10.0f,
-            .child_alignment = ui::Alignment::Stretch,
-            .margin          = ui::Edges{.left = 28.0f, .top = 22.0f, .right = 28.0f, .bottom = 28.0f},
+        ui::Spec tips = ui::VerticalStack{
+            .spacing = 4.0f,
             .content =
                 {
-                    ui::Text{.text = header, .role = ui::TextRole::Title, .horizontal_alignment = ui::Alignment::Leading},
-                    ui::Text{.text = "No results match your search.", .horizontal_alignment = ui::Alignment::Leading},
+                    ui::Text{.text = "• Search by sample name, for example, Button."},
+                    ui::Text{.text = "• Search by concept, for example, Layout."},
+                    ui::Text{.text = "• Search by keyword, for example, Animation."},
+                },
+        };
+        return ui::VerticalStack{
+            .spacing            = 12.0f,
+            .child_alignment    = ui::Alignment::Center,
+            .margin             = ui::Thickness{28.0f},
+            .vertical_alignment = ui::Alignment::Center,
+            .content =
+                {
+                    ui::Text{.text = "No results found for \"" + query + "\"", .role = ui::TextRole::Title},
+                    ui::Text{.text      = "Try a different search term or browse the samples in the navigation pane.",
+                             .wrapping  = ui::TextWrapping::WrapWholeWords,
+                             .max_width = 500.0f},
+                    ui::InfoBar{.title = "Search tips", .closable = false, .max_width = 500.0f, .content = std::move(tips)},
                 },
         };
     }
