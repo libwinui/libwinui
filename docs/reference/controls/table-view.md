@@ -121,8 +121,8 @@ ui::TableView{
     .items, .key, .columns, .selected_row, .selected_indices, .row_height,
     .size_rows_to_content, .selection_mode, .can_user_sort_columns, .can_user_resize_columns,
     .grid_lines_visibility, .alternating_rows, .read_only, .group_by, .grouping_enabled,
-    .sticky_group_headers, .alternating_row_background, .style, .margin, .width, .height,
-    .min_width, .min_height, .max_width, .max_height, .horizontal_alignment,
+    .sticky_group_headers, .live_shaping, .alternating_row_background, .style, .margin, .width,
+    .height, .min_width, .min_height, .max_width, .max_height, .horizontal_alignment,
     .vertical_alignment, .visible, .tool_tip, .enabled, .accessibility, .on_selection_changed,
     .on_sorting, .on_sorted, .on_column_resized, .on_beginning_edit, .on_cell_edited,
     .on_pointer_entered, .on_pointer_exited, .on_got_focus, .on_lost_focus, .on_key_down,
@@ -151,6 +151,7 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-group_by"></span>`group_by` | `ui::Callback<std::string(const T&)>` |  | The group an item is filed under, as the text its header shows. Groups follow the order their keys first appear in [`.items`](#uitableview-items), and a sort orders the rows within each group. |
 | <span id="uitableview-grouping_enabled"></span>`grouping_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.group_by`](#uitableview-group_by) groups the rows. False shows them ungrouped, and true groups them again, with the collapsed groups still collapsed. |
 | <span id="uitableview-sticky_group_headers"></span>`sticky_group_headers` | `ui::Binding<bool>` | `{true}` | Whether the current group's header stays pinned under the column headers while its rows scroll under it. |
+| <span id="uitableview-live_shaping"></span>`live_shaping` | `ui::Binding<bool>` | `{false}` | Whether a changed item (an [ObservableVector](../core/observable-vector.md) replace or an edit) is sorted and grouped again, so its row moves. The selected item stays selected. Off by default. |
 | <span id="uitableview-alternating_row_background"></span>`alternating_row_background` | `ui::Binding<ui::Paint>` |  | The banding color. Empty, the default, uses the theme's banding color. Drawn only with [`alternating_rows`](#uitableview-alternating_rows). |
 | <span id="uitableview-on_selection_changed"></span>`on_selection_changed` | `ui::Callback<void(ui::SelectedItem<std::type_identity_t<T>>)>` |  | Fires when the user changes the selection, by click or keys. A change that comes from a binding, a write to [`selected_row`](#uitableview-selected_row) or a change of [`.items`](#uitableview-items), doesn't run it. Called with a copy of the selected row's item, the first in [`.items`](#uitableview-items) order under Multiple and Extended, or unset when nothing is selected (see [ui::SelectedItem](../tree/spec-vocabulary.md#selecteditem)). The copy is safe to keep. |
 | <span id="uitableview-on_sorting"></span>`on_sorting` | `ui::Callback<ui::Decision(const ui::TableViewSortingArgs&)>` |  | Called with the column and the direction a header click or key is about to sort it in. Return [ui::Cancel](../core/namespace-ui.md#cancel) to keep the current order. |
@@ -832,7 +833,23 @@ Replaces one cell's text in [rows()](#rows) and redraws. The row keeps its place
 void update_row(std::size_t row, std::vector<std::string> cells, std::optional<std::string> group_key = std::nullopt)
 ```
 
-Replaces one row's text in [rows()](#rows), and its group key when [`group_key`](#group_key) is set, and builds its template cells again. The row keeps its place until the next sort, and an open cell editor stays open. A changed group key files the row under its new group.
+Replaces one row's text in [rows()](#rows), and its group key when [`group_key`](#group_key) is set, and builds its template cells again. The row keeps its place until the next sort, and an open cell editor stays open. With grouping on, a changed group key files the row under its new group.
+
+### live_shaping
+
+```cpp
+bool live_shaping() const
+```
+
+Whether [update_row()](#update_row) sorts and groups the rows again, so a row whose value changed moves to its new place. Off by default: a row keeps its place until the next sort or [set_rows()](#set_rows). The selection stays on the same rows either way, and an open edit holds the rows still.
+
+### set_live_shaping
+
+```cpp
+void set_live_shaping(bool on)
+```
+
+See [live_shaping()](#live_shaping). Turning it on sorts and groups the rows again.
 
 ### set_group_keys
 

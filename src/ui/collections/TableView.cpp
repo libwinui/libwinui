@@ -1674,13 +1674,37 @@ void TableViewControl::update_row(std::size_t row, std::vector<std::string> cell
             }
         }
     }
+    bool reshape = live_shaping_ && editor_ == nullptr;
     if (group_key && row < group_keys_.size() && group_keys_[row] != *group_key)
     {
         group_keys_[row] = std::move(*group_key);
+        reshape          = reshape || grouping_enabled_; // a key only places a row while grouped
+    }
+    if (reshape)
+    {
+        // The row moves to where the sort and the grouping put it now; the selection stays on it.
+        apply_sort();
+        refresh_rows();
+        if (cursor_ != detail::NoIndex && cursor_ == row)
+        {
+            scroll_into_view(row_position(row));
+        }
+    }
+    mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
+}
+
+void TableViewControl::set_live_shaping(bool on)
+{
+    if (live_shaping_ == on)
+    {
+        return;
+    }
+    live_shaping_ = on;
+    if (on && editor_ == nullptr)
+    {
         apply_sort();
         refresh_rows();
     }
-    mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
 }
 
 void TableViewControl::set_current_column(std::size_t column)

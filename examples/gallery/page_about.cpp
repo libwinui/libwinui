@@ -326,9 +326,9 @@ constexpr std::array AboutTexts{
           "Dragging right reveals the left items, dragging left the right ones, and the row's own content stays "
           "interactive. Swipe the rows in both directions."},
     About{"TableView",
-          "Columns sort, resize and freeze, cells can be edited and rows grouped. Only the rows in view are "
-          "built, so a large table costs about as much as a screenful. Sort by a column, resize one, and edit a "
-          "cell."},
+          "Columns sort, resize, freeze and hide, cells can be edited, rows grouped and moved live as their "
+          "values change, and cells, rows and headers have their own menus. Only the rows in view are built, so a "
+          "large table costs about as much as a screenful. Sort by a column, resize one, and edit a cell."},
     About{"Tabs",
           "Closing a tab is a request, the app answers it by removing the tab. Add, close and drag tabs, and "
           "use Ctrl+T, Ctrl+W and Ctrl+1 to Ctrl+8."},

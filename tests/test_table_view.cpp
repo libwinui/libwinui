@@ -2913,6 +2913,57 @@ TEST_CASE("A keyed TableView keeps the selection on the same items when the vect
     CHECK(table->selected_row() == 0);
 }
 
+TEST_CASE("With live shaping a changed item moves to its sorted place and stays selected", "[data-grid][spec]")
+{
+    HeadlessUI                       ui = create_headless();
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}};
+    Property<bool>                   live{false};
+    ui::Control<ui::TableView<Item>> table;
+    ui.window().set_content(ui::TableView<Item>{
+        .items        = items,
+        .columns      = {{.header  = "Size",
+                          .text    = [](const Item& i) { return std::to_string(i.size); },
+                          .compare = [](const Item& a, const Item& b) { return a.size <=> b.size; }}},
+        .live_shaping = live,
+        .height       = 200.0f,
+        .control      = table,
+    });
+    ui.layout({400, 400});
+    REQUIRE(table->sort_by_column(0, TableViewSortDirection::Ascending));
+    table->set_selected_row(0); // "a"
+    items.replace(0, Item{"a", 25});
+    CHECK(table->position_of_row(0) == 0); // stays put without live shaping
+    live = true;
+    CHECK(table->position_of_row(0) == 1); // turning it on sorts again
+    items.replace(0, Item{"a", 40});
+    CHECK(table->position_of_row(0) == 2);
+    CHECK(table->selected_row() == 0);
+}
+
+TEST_CASE("A changed group key leaves the rows in place while grouping is off", "[data-grid][spec]")
+{
+    HeadlessUI                       ui = create_headless();
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}};
+    Property<bool>                   grouped{false};
+    ui::Control<ui::TableView<Item>> table;
+    ui.window().set_content(ui::TableView<Item>{
+        .items            = items,
+        .columns          = {{.header  = "Size",
+                              .text    = [](const Item& i) { return std::to_string(i.size); },
+                              .compare = [](const Item& a, const Item& b) { return a.size <=> b.size; }}},
+        .group_by         = [](const Item& i) { return std::string{i.size >= 25 ? "big" : "small"}; },
+        .grouping_enabled = grouped,
+        .height           = 200.0f,
+        .control          = table,
+    });
+    ui.layout({400, 400});
+    REQUIRE(table->sort_by_column(0, TableViewSortDirection::Ascending));
+    items.replace(2, Item{"c", 5}); // "big" to "small"
+    CHECK(table->position_of_row(2) == 2);
+    grouped = true; // one "small" group, sorted with the new key and value
+    CHECK(table->position_of_row(2) < table->position_of_row(0));
+}
+
 TEST_CASE("TableView keeps the selection on the same items across ObservableVector edits", "[data-grid][spec]")
 {
     ObservableVector<std::string>           names{"a", "b", "c"};

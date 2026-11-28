@@ -9769,6 +9769,7 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     Callback<std::string(const T&)> group_by {}
     Binding<bool> grouping_enabled {true}
     Binding<bool> sticky_group_headers {true}
+    Binding<bool> live_shaping {false}
     Binding<Paint> alternating_row_background {}
     Style style {}
     Binding<std::optional<Thickness>> margin {}
@@ -9921,6 +9922,8 @@ class ui::TableViewControl : ui::Element, ui::SelectionProvider, ui::GridProvide
     void on_cell_edited(Callback<Decision(const TableViewCellEditArgs&)> handler)
     void set_cell_text(std::size_t row, std::size_t column, std::string text)
     void update_row(std::size_t row, std::vector<std::string> cells, std::optional<std::string> group_key = std::nullopt)
+    bool live_shaping() const
+    void set_live_shaping(bool on)
     void set_group_keys(std::vector<std::string> keys)
     using ui::TableViewControl::GroupHeaderFactory = Callback<std::unique_ptr<Element>(std::size_t group)>
     void set_group_header_factory(GroupHeaderFactory factory)

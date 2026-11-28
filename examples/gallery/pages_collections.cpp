@@ -3480,6 +3480,27 @@ ui::Spec table_value_cell(const TableItem& i)
                                                                     .vertical_alignment   = ui::Alignment::Center}}}};
 }
 
+// A value that a timer changes, and by how much it changed last.
+struct LiveItem
+{
+    std::string name;
+    int         value                                        = 0;
+    int         change                                       = 0;
+    friend bool operator==(const LiveItem&, const LiveItem&) = default;
+};
+
+std::string live_change_text(int change)
+{
+    return change > 0   ? std::format("\u25B2 {}", change)
+           : change < 0 ? std::format("\u25BC {}", -change)
+                        : std::string{"\u2013"};
+}
+
+std::string live_trend(const LiveItem& item)
+{
+    return item.change > 0 ? "Rising" : item.change < 0 ? "Falling" : "Steady";
+}
+
 struct TableViewState
 {
     // The table opens on its first row (`.selected_row = 0`), so the status starts there.
@@ -3505,18 +3526,63 @@ struct TableViewState
     ui::Property<std::string>             menu_status{std::string{"No menu command chosen."}};
     ui::Control<ui::TableView<TableItem>> menu_table;
 
+    ui::ObservableVector<LiveItem>       live{LiveItem{"Alpha", 72},
+                                              LiveItem{"Alpha 1", 45},
+                                              LiveItem{"Alpha 2", 88},
+                                              LiveItem{"Bravo", 31},
+                                              LiveItem{"Bravo 1", 60},
+                                              LiveItem{"Bravo 2", 12},
+                                              LiveItem{"Charlie", 54},
+                                              LiveItem{"Charlie 1", 27},
+                                              LiveItem{"Charlie 2", 66}};
+    ui::Property<bool>                   live_shaping{true};
+    ui::Property<bool>                   live_grouped{false};
+    bool                                 live_running = true;
+    bool                                 live_sorted  = false;
+    std::uint32_t                        live_seed    = 12345;
+    ui::Subscription                     live_timer;
+    ui::Control<ui::TableView<LiveItem>> live_table;
+
     ui::Property<std::vector<TableItem>>           presentation_items{table_items(1000)};
     ui::Property<ui::TableViewGridLinesVisibility> grid_lines{ui::TableViewGridLinesVisibility::All};
     ui::Property<bool>                             banding{true};
     ui::Control<ui::TableView<TableItem>>          presentation;
 };
 
-ui::Spec table_view_page(Context&)
+ui::Spec table_view_page(Context& context)
 {
     using ui::AutoSize;
     return with_state<TableViewState>(
-        [](TableViewState& s)
+        [&context](TableViewState& s)
         {
+            using namespace std::chrono_literals;
+            // Every second three values move by up to 15 either way, within 0 to 100.
+            s.live_timer = context.window
+                               .every(1s,
+                                      [&s]
+                                      {
+                                          if (!s.live_sorted && s.live_table != nullptr)
+                                          {
+                                              s.live_sorted = s.live_table->sort_by_column(1, ui::TableViewSortDirection::Descending);
+                                          }
+                                          if (!s.live_running)
+                                          {
+                                              return;
+                                          }
+                                          for (int n = 0; n < 3; ++n)
+                                          {
+                                              s.live_seed          = s.live_seed * 1664525u + 1013904223u;
+                                              const std::size_t at = (s.live_seed >> 8) % s.live.size();
+                                              s.live_seed          = s.live_seed * 1664525u + 1013904223u;
+                                              const int delta      = static_cast<int>((s.live_seed >> 8) % 31) - 15;
+                                              LiveItem  item       = s.live[at];
+                                              const int value      = std::clamp(item.value + delta, 0, 100);
+                                              item.change          = value - item.value;
+                                              item.value           = value;
+                                              s.live.replace(at, std::move(item));
+                                          }
+                                      });
+
             return examples({
                 example({
                     .title    = "A basic TableView",
@@ -4142,6 +4208,81 @@ ui::Spec table_view_page(Context&)
                                              s.menu_status = std::string{"Restored all items."};
                                          }}};
                             }}},
+                }),
+                example({
+                    .title    = "Updating rows from live data",
+                    .code     = R"cpp(
+                        using ui::operator""_fr;
+                        ui::ObservableVector<LiveItem>       items{load_live_items()};
+                        ui::Property<bool>                   live_shaping{true};
+                        ui::Control<ui::TableView<LiveItem>> table;
+
+                        ui::TableView<LiveItem>{
+                            .items   = items,
+                            .columns = {
+                                {.header = "Name", .width = 1_fr, .text = [](const LiveItem& i) { return i.name; }, .min_width = 160.0f},
+                                {.header  = "Value",
+                                 .width   = 100.0f,
+                                 .text    = [](const LiveItem& i) { return std::to_string(i.value); },
+                                 .compare = [](const LiveItem& a, const LiveItem& b) { return a.value <=> b.value; }},
+                                {.header  = "Change",
+                                 .width   = 110.0f,
+                                 .text    = [](const LiveItem& i) { return change_text(i.change); },
+                                 .compare = [](const LiveItem& a, const LiveItem& b) { return a.change <=> b.change; }},
+                            },
+                            .live_shaping  = live_shaping,
+                            .accessibility = {.name = "Live values"},
+                            .control       = table,
+                        }
+
+                        // Every second, a few values change in place.
+                        timer = window.every(1s, [&] { items.replace(at, changed(items[at])); });
+                        table->sort_by_column(1, ui::TableViewSortDirection::Descending);
+                    )cpp",
+                    .stacked  = true,
+                    .options  = options_panel(
+                        240.0f,
+                        {ui::ComboBox{.header               = "Shaping",
+                                      .items                = {"Flat", "Grouped by trend"},
+                                      .selected_index       = 0,
+                                      .on_selection_changed = [&s](std::optional<std::size_t> i) { s.live_grouped = i.value_or(0) == 1; }},
+                         ui::ToggleSwitch{.header             = "Updates",
+                                          .checked            = true,
+                                          .checked_text       = "Every second",
+                                          .unchecked_text     = "Paused",
+                                          .on_checked_changed = [&s](bool on) { s.live_running = on; }},
+                         ui::ToggleSwitch{.header         = "Live shaping",
+                                          .checked        = s.live_shaping,
+                                          .checked_text   = "Rows move as values change",
+                                          .unchecked_text = "Rows stay in place"}},
+                        12.0f),
+                    .controls = {
+                        ui::Text{.text     = "A timer changes a few values every second. With live shaping on, each change re-applies the "
+                                             "sort and the grouping: rows move and switch trend groups, and the selected row stays "
+                                             "selected.",
+                                 .wrapping = ui::TextWrapping::Wrap},
+                        ui::TableView<LiveItem>{
+                            .items   = s.live,
+                            .columns = {{.header    = "Name",
+                                         .width     = ui::GridLength::fraction(1.0f),
+                                         .text      = [](const LiveItem& i) { return i.name; },
+                                         .min_width = 160.0f},
+                                        {.header  = "Value",
+                                         .width   = 100.0f,
+                                         .text    = [](const LiveItem& i) { return std::to_string(i.value); },
+                                         .compare = [](const LiveItem& a, const LiveItem& b) { return a.value <=> b.value; }},
+                                        {.header  = "Change",
+                                         .width   = 110.0f,
+                                         .text    = [](const LiveItem& i) { return live_change_text(i.change); },
+                                         .compare = [](const LiveItem& a, const LiveItem& b) { return a.change <=> b.change; }}},
+                            .group_by             = [](const LiveItem& i) { return live_trend(i); },
+                            .grouping_enabled     = s.live_grouped,
+                            .live_shaping         = s.live_shaping,
+                            .height               = 340.0f,
+                            .max_width            = 480.0f,
+                            .horizontal_alignment = ui::Alignment::Leading,
+                            .accessibility        = {.name = "Live values"},
+                            .control              = s.live_table}},
                 }),
                 example({
                     .title    = "An advanced TableView",
