@@ -18,6 +18,7 @@
 #include "winui/render/TextAnalyzer.hpp"
 #include "winui/ui/Animation.hpp"
 #include "winui/ui/Element.hpp"
+#include "winui/ui/Window.hpp"
 #include "winui/ui/collections/VirtualListControl.hpp"
 #include "winui/ui/panels/Grid.hpp"
 #include "winui/ui/text/TextBox.hpp"
@@ -28,6 +29,7 @@
 #include <charconv>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -64,7 +66,7 @@ constexpr float EraSelectedBorderThickness = 2.0f;
 // Where a row's fills and rings sit inside it: off its sides and top, and above its bottom
 // separator.
 constexpr Thickness RowChromeInset = Edges{.left = 3.0f, .top = 2.0f, .right = 3.0f, .bottom = 3.0f};
-// How long a selected row's ring takes to fade in.
+// How long a selected row's ring, and the arrow an unsorted header offers, take to fade in.
 constexpr Duration SelectionFadeTime{83.0};
 // The table's own border, in the grid line color, round the header and the rows.
 constexpr float BorderThickness = 1.0f;
@@ -102,8 +104,10 @@ void draw_sort_arrow(Renderer& renderer, const Rect& box, bool descending, Color
 }
 // How far Left/Right scroll the columns sideways.
 constexpr float HorizontalKeyStep = 40.0f;
-// How far Ctrl+Left/Right on a column header narrows or widens the column.
-constexpr float HeaderKeyResizeStep = 8.0f;
+// How far Alt+Left/Right on a column header narrows or widens the column, and how many times as
+// far with Shift.
+constexpr float HeaderKeyResizeStep       = 8.0f;
+constexpr float HeaderKeyResizeShiftSteps = 4.0f;
 
 constexpr float GroupChevronGlyphSize = 12.0f;
 // ChevronDown while expanded, ChevronRight while collapsed.
@@ -315,6 +319,8 @@ void fill_top_corners(Renderer& renderer, const Rect& cell, float radius, bool l
 }
 
 const std::string EmptyText;
+// No resize hold on a star column.
+constexpr float NoHold = std::numeric_limits<float>::quiet_NaN();
 } // namespace
 
 // ---- automation nodes ----
@@ -1273,6 +1279,7 @@ void TableViewControl::set_columns(std::vector<TableViewColumn> columns)
 {
     (void)close_edit(false);
     columns_ = std::move(columns);
+    release_star_holds();
     header_text_.clear(); // trimmed again by the next arrange()
     natural_widths_.clear();
     actual_widths_.clear();
@@ -1282,6 +1289,7 @@ void TableViewControl::set_columns(std::vector<TableViewColumn> columns)
     resizing_       = detail::NoIndex;
     pressed_header_ = detail::NoIndex;
     hovered_header_ = detail::NoIndex;
+    header_down_    = detail::NoIndex;
     header_cursor_  = detail::NoIndex;
     current_column_ = detail::NoIndex;
     clear_cells();
@@ -1323,6 +1331,10 @@ void TableViewControl::replace_rows(std::vector<std::vector<std::string>> rows,
     const std::size_t cursor = carried(cursor_);
     const std::size_t anchor = carried(anchor_);
     clear_cells();
+    if (!follow)
+    {
+        release_star_holds(); // a new collection
+    }
     rows_ = std::move(rows);
     apply_sort();
     std::erase_if(selected, [this](std::size_t row) { return row >= rows_.size(); });
@@ -1372,6 +1384,7 @@ void TableViewControl::enabled_changed()
 {
     if (!is_enabled())
     {
+        cancel_resize();
         (void)close_edit(false);
     }
     mark_dirty(DirtyFlags::Visual);
@@ -1387,6 +1400,7 @@ void TableViewControl::focus_changed(bool focused)
     // straight back, which must not close the edit it just opened.
     focus_commit_pending_ = !focused && editor_ != nullptr;
     mark_dirty(DirtyFlags::Visual);
+    update_ghost(true);
 }
 
 void TableViewControl::set_empty_content(std::unique_ptr<Element> content)
@@ -1786,6 +1800,69 @@ bool TableViewControl::begin_edit(std::size_t row, std::size_t column)
     return true;
 }
 
+bool TableViewControl::takes_tab_key() const
+{
+    return editor_ != nullptr;
+}
+
+void TableViewControl::tab_edit(bool forward)
+{
+    const std::size_t columns  = columns_.size();
+    std::size_t       position = row_position(edit_row_);
+    std::size_t       column   = edit_column_;
+    if (!commit_edit() && editor_ != nullptr)
+    {
+        return; // rejected: the editor stays open
+    }
+    // The next or previous editable cell in view order, wrapping onto the rows around.
+    while (position < order_.size() && columns > 0)
+    {
+        if (forward)
+        {
+            if (++column >= columns)
+            {
+                column = 0;
+                ++position;
+            }
+        }
+        else if (column-- == 0)
+        {
+            column = columns - 1;
+            if (position-- == 0)
+            {
+                break;
+            }
+        }
+        if (position >= order_.size())
+        {
+            break;
+        }
+        const std::size_t row = order_[position];
+        if (row == detail::NoIndex || !column_editable(column))
+        {
+            continue;
+        }
+        cursor_header_ = detail::NoIndex;
+        cursor_moved(position, false, false); // the selection follows
+        if (begin_edit(row_at(position), column))
+        {
+            return;
+        }
+    }
+    // Past the last editable cell, or before the first: focus moves on.
+    if (Window* host = window())
+    {
+        if (forward)
+        {
+            host->focus_next();
+        }
+        else
+        {
+            host->focus_previous();
+        }
+    }
+}
+
 bool TableViewControl::commit_edit()
 {
     return close_edit(true);
@@ -2021,6 +2098,15 @@ void TableViewControl::group_header_clicked(std::size_t position)
 // ---- columns ----
 
 void TableViewControl::set_column_width(std::size_t column, TableViewColumnWidth width)
+{
+    if (column < columns_.size() && columns_[column].width != width)
+    {
+        release_star_holds();
+    }
+    apply_column_width(column, width);
+}
+
+void TableViewControl::apply_column_width(std::size_t column, TableViewColumnWidth width)
 {
     if (column >= columns_.size() || columns_[column].width == width)
     {
@@ -2275,6 +2361,12 @@ float TableViewControl::natural_width(std::size_t column) const
 void TableViewControl::resolve_columns(float viewport_width) const
 {
     const std::size_t n = columns_.size();
+    // A resize's holds last while the viewport keeps its width.
+    if (!star_holds_.empty() &&
+        (star_holds_.size() != n || (std::isfinite(viewport_width) && std::abs(viewport_width - hold_viewport_) > 0.5f)))
+    {
+        star_holds_.clear();
+    }
     actual_widths_.assign(n, 0.0f);
     column_lefts_.assign(n, 0.0f);
     std::vector<bool> pending(n, false);
@@ -2291,6 +2383,11 @@ void TableViewControl::resolve_columns(float viewport_width) const
                 actual_widths_[c] = clamp_width(natural_width(c), column);
                 break;
             case GridUnit::Fraction:
+                if (c < star_holds_.size() && !std::isnan(star_holds_[c]))
+                {
+                    actual_widths_[c] = clamp_width(star_holds_[c], column);
+                    break;
+                }
                 if (std::isfinite(viewport_width))
                 {
                     pending[c] = true;
@@ -2380,7 +2477,7 @@ std::size_t TableViewControl::divider_at(Point p) const
         return detail::NoIndex;
     }
     const std::size_t column = header_at(p);
-    if (column == detail::NoIndex || !columns_[column].can_resize)
+    if (column == detail::NoIndex || !columns_[column].can_resize || resize_pinned(column))
     {
         return detail::NoIndex;
     }
@@ -2535,6 +2632,7 @@ bool TableViewControl::sort_by_column(std::size_t column, TableViewSortDirection
     }
     apply_sort();
     refresh_rows();
+    update_ghost(true);
     if (on_sorted_)
     {
         on_sorted_(TableViewSortedArgs{.column = detail::optional_index(sort_column_), .direction = sort_direction_});
@@ -2944,13 +3042,9 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
 
     // Content widths for Auto and star columns: the header and the cells of the rows in view,
     // template cells at their own desired width.
-    const Thickness cpad         = cell_padding(context.theme, row_height_);
-    const Thickness hpad         = cpad;
-    const TextStyle header_style = header_text_style(context.theme);
-    const TextStyle cell_style   = cell_text_style(context.theme);
-    const float     body_height  = std::max(0.0f, available.height - header_height_);
-    std::size_t     first        = 0;
-    std::size_t     last         = order_.size();
+    const float body_height = std::max(0.0f, available.height - header_height_);
+    std::size_t first       = 0;
+    std::size_t last        = order_.size();
     if (std::isfinite(body_height) && row_height_ > 0.0f)
     {
         first = std::min(order_.size(), list_->index_at(list_->scroll_offset()));
@@ -2963,32 +3057,7 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
         {
             continue;
         }
-        float width = context.measurer.measure(columns_[c].header, header_style).width + hpad.horizontal() +
-                      sort_indicator_room(c, context.theme);
-        for (std::size_t p = first; p < last; ++p)
-        {
-            const std::size_t row = order_[p];
-            if (row == detail::NoIndex)
-            {
-                continue;
-            }
-            if (const RealizedRow* cells = realize_cells(row);
-                cells != nullptr && c < cells->cells.size() && cells->cells[c])
-            {
-                width = std::max(width,
-                                 cells->cells[c]->measure({Unbounded, row_height_}, context).width +
-                                     (fluent_metrics(context.theme) ? cpad.horizontal() : 0.0f));
-                continue;
-            }
-            const auto& text = rows_[row];
-            if (c < text.size())
-            {
-                width = std::max(width,
-                                 context.measurer.measure(text[c], cell_style).width +
-                                     lead_padding(c, cpad, context.theme).horizontal());
-            }
-        }
-        natural_widths_[c] = std::ceil(width);
+        natural_widths_[c] = content_width_of(c, first, last, context);
     }
 
     resolve_columns(Unbounded);
@@ -3136,6 +3205,16 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
         caption.width      = std::max(0.0f, caption.width - sort_indicator_room(c, theme));
         // The trimmed caption from arrange(); the raw one before the first arrange.
         renderer.draw_text(c < header_text_.size() ? header_text_[c] : columns_[c].header, caption, text, style);
+        if (!sorted && c == ghost_column_ && fluent_metrics(theme))
+        {
+            // An unsorted sortable header under the pointer or the keyboard shows where a click
+            // would take it.
+            const Rect box{cell.right() - padding.right - SortIndicatorSize,
+                           header_rect.top() + (header_rect.height - SortIndicatorSize) * 0.5f,
+                           SortIndicatorSize,
+                           SortIndicatorSize};
+            draw_sort_arrow(renderer, box, false, text.with_alpha(text.a * ghost_fade_));
+        }
         if (sorted && fluent_metrics(theme))
         {
             // The arrow in the header's text color, at the trailing end of the padded content.
@@ -3334,7 +3413,7 @@ bool TableViewControl::pointer_override(const PointerEvent& e)
             const float            width  = clamp_width(resize_start_w_ + (e.position.x - resize_start_x_), column);
             if (column.width.unit != GridUnit::Dip || column.width.value != width)
             {
-                set_column_width(resizing_, width);
+                apply_column_width(resizing_, width);
                 if (on_column_resized_)
                 {
                     on_column_resized_(TableViewColumnResizedArgs{.column = resizing_, .width = width});
@@ -3346,7 +3425,11 @@ bool TableViewControl::pointer_override(const PointerEvent& e)
             resizing_ = detail::NoIndex;
             mark_dirty(DirtyFlags::Visual);
         }
-        return false;
+        else if (e.action == PointerAction::Leave)
+        {
+            cancel_resize(); // the capture ended without a release
+        }
+        return true;
     }
 
     // A press anywhere else in the table closes an open edit first, as focus moving off the editor
@@ -3366,6 +3449,7 @@ bool TableViewControl::pointer_override(const PointerEvent& e)
         {
             hovered_header_ = hovered;
             mark_dirty(DirtyFlags::Visual);
+            update_ghost(false);
         }
     }
 
@@ -3379,28 +3463,48 @@ bool TableViewControl::pointer_override(const PointerEvent& e)
     {
         if (const std::size_t divider = divider_at(e.position); divider != detail::NoIndex)
         {
-            resizing_       = divider;
-            resize_start_x_ = e.position.x;
-            resize_start_w_ = actual_widths_[divider];
+            // A double-click with the mouse fits the column to its content.
+            if (e.click_count >= 2 && e.device == PointerDeviceType::Mouse)
+            {
+                fit_column(divider);
+                return true;
+            }
+            resizing_        = divider;
+            resize_start_x_  = e.position.x;
+            resize_start_w_  = actual_widths_[divider];
+            resize_authored_ = columns_[divider].width;
+            resize_holds_    = star_holds_;
             lock_star_columns_before(divider);
             mark_dirty(DirtyFlags::Visual);
-            return false;
+            return true; // the drag keeps the pointer until the release
         }
         const std::size_t header = header_at(e.position);
+        header_down_             = header;
         if (can_user_sort_columns_ && columns_[header].can_sort)
         {
             pressed_header_ = header;
+            update_ghost(true);
         }
         return false;
     }
-    if (e.action == PointerAction::Up && e.button == PointerButton::Left && pressed_header_ != detail::NoIndex)
+    if (e.action == PointerAction::Up && e.button == PointerButton::Left && header_down_ != detail::NoIndex)
     {
-        const std::size_t pressed = pressed_header_;
-        pressed_header_           = detail::NoIndex;
-        if (header_at(e.position) == pressed)
+        const std::size_t down    = std::exchange(header_down_, detail::NoIndex);
+        const std::size_t pressed = std::exchange(pressed_header_, detail::NoIndex);
+        if (header_at(e.position) == down)
         {
-            toggle_sort_direction(pressed);
+            // The click is the keyboard's place now: the header takes it on the release.
+            if (header_actionable(down))
+            {
+                set_header_cursor(down);
+            }
+            if (pressed == down)
+            {
+                (void)toggle_sort_direction(pressed);
+            }
         }
+        update_ghost(true);
+        mark_dirty(DirtyFlags::Visual);
         return false;
     }
 
@@ -3467,6 +3571,14 @@ bool TableViewControl::wheel_override(const PointerEvent& e)
 
 bool TableViewControl::key_override(const KeyEvent& e)
 {
+    if (resizing_ != detail::NoIndex && e.key == Key::Escape)
+    {
+        if (e.action == KeyAction::Down)
+        {
+            cancel_resize();
+        }
+        return true;
+    }
 
     const bool handled = key_handled(e, takes_arrow_key(e.key), takes_enter_key(), takes_shortcut(e));
     if (!is_focused())
@@ -3486,6 +3598,14 @@ bool TableViewControl::key_override(const KeyEvent& e)
             (void)commit_edit(); // a rejected value keeps the editor, and the key
             return handled;
         }
+        if (e.key == Key::Tab && !e.modifiers.ctrl)
+        {
+            if (e.action == KeyAction::Down)
+            {
+                tab_edit(!e.modifiers.shift);
+            }
+            return true;
+        }
         if (e.action == KeyAction::Down && e.key == Key::Escape)
         {
             // An Escape that closed the editor's own popup was the editor's.
@@ -3502,6 +3622,16 @@ bool TableViewControl::key_override(const KeyEvent& e)
         return handled;
     }
 
+    // Space sorts on its release, so a held key never sorts again.
+    if (is_enabled() && header_cursor_ != detail::NoIndex && e.key == Key::Space && e.action == KeyAction::Up)
+    {
+        const std::size_t column = std::min(header_cursor_, columns_.size() - 1);
+        if (can_user_sort_columns_ && columns_[column].can_sort)
+        {
+            (void)toggle_sort_direction(column);
+        }
+        return handled;
+    }
     if (!is_enabled() || !is_focused() || e.action != KeyAction::Down)
     {
         return handled;
@@ -3513,9 +3643,9 @@ bool TableViewControl::key_override(const KeyEvent& e)
     }
     if (order_.empty())
     {
-        if (e.key == Key::ArrowUp && !columns_.empty())
+        if (e.key == Key::ArrowUp)
         {
-            set_header_cursor(current_column_ != detail::NoIndex ? current_column_ : 0);
+            enter_headers();
         }
         return handled;
     }
@@ -3529,9 +3659,8 @@ bool TableViewControl::key_override(const KeyEvent& e)
     switch (e.key)
     {
         case Key::ArrowUp:
-            if (current == 0 && !columns_.empty() && !e.modifiers.shift && !e.modifiers.ctrl)
+            if (current == 0 && !e.modifiers.shift && !e.modifiers.ctrl && enter_headers())
             {
-                set_header_cursor(current_column_ != detail::NoIndex ? current_column_ : 0);
                 return handled;
             }
             // With Shift or Ctrl, or no headers to go to, the first row is as far up as it goes.
@@ -3644,24 +3773,24 @@ void TableViewControl::handle_header_key(const KeyEvent& e)
         case Key::ArrowRight:
         {
             const bool right = e.key == Key::ArrowRight;
-            if (e.modifiers.ctrl)
+            if (e.modifiers.alt)
             {
-                resize_column_by(column, right ? HeaderKeyResizeStep : -HeaderKeyResizeStep);
+                const float step = HeaderKeyResizeStep * (e.modifiers.shift ? HeaderKeyResizeShiftSteps : 1.0f);
+                resize_column_by(column, right ? step : -step);
             }
-            else
+            else if (const std::size_t next = next_actionable_header(column, right); next != detail::NoIndex)
             {
-                set_header_cursor(right ? std::min(column + 1, columns_.size() - 1) : (column == 0 ? 0 : column - 1));
+                set_header_cursor(next);
             }
             return;
         }
         case Key::Home:
-            set_header_cursor(0);
+            set_header_cursor(next_actionable_header(detail::NoIndex, true));
             return;
         case Key::End:
-            set_header_cursor(columns_.size() - 1);
+            set_header_cursor(next_actionable_header(columns_.size(), false));
             return;
         case Key::Enter:
-        case Key::Space:
             if (can_user_sort_columns_ && columns_[column].can_sort)
             {
                 (void)toggle_sort_direction(column);
@@ -3671,9 +3800,29 @@ void TableViewControl::handle_header_key(const KeyEvent& e)
             header_cursor_  = detail::NoIndex;
             current_column_ = column;
             mark_dirty(DirtyFlags::Visual);
+            update_ghost(true);
             if (!order_.empty())
             {
-                move_cursor(0, false, false);
+                // Back to the row the keyboard was on, else the selected one, if in view; else the
+                // first row in view, so the rows never jump.
+                const float       offset = list_->scroll_offset();
+                const std::size_t first  = std::min(list_->index_at(offset), order_.size() - 1);
+                const std::size_t last = std::min(order_.size(), list_->index_at(offset + list_->bounds().height) + 1);
+                const auto        in_view = [&](std::size_t row)
+                {
+                    const std::size_t position = row_position(row);
+                    return position != detail::NoIndex && position >= first && position < last;
+                };
+                std::size_t target = first;
+                if (cursor_ != detail::NoIndex && in_view(cursor_))
+                {
+                    target = row_position(cursor_);
+                }
+                else if (first_selected_row() != detail::NoIndex && in_view(first_selected_row()))
+                {
+                    target = row_position(first_selected_row());
+                }
+                move_cursor(target, false, false);
             }
             return;
         default:
@@ -3681,32 +3830,177 @@ void TableViewControl::handle_header_key(const KeyEvent& e)
     }
 }
 
+bool TableViewControl::header_actionable(std::size_t column) const
+{
+    return column < columns_.size() &&
+           ((can_user_sort_columns_ && columns_[column].can_sort) ||
+            (can_user_resize_columns_ && columns_[column].can_resize && !resize_pinned(column)));
+}
+
+std::size_t TableViewControl::next_actionable_header(std::size_t from, bool forward) const
+{
+    // `from` may be one before the first column (NoIndex) or one past the last.
+    if (forward)
+    {
+        for (std::size_t c = from == detail::NoIndex ? 0 : from + 1; c < columns_.size(); ++c)
+        {
+            if (header_actionable(c))
+            {
+                return c;
+            }
+        }
+        return detail::NoIndex;
+    }
+    for (std::size_t c = std::min(from, columns_.size()); c-- > 0;)
+    {
+        if (header_actionable(c))
+        {
+            return c;
+        }
+    }
+    return detail::NoIndex;
+}
+
+bool TableViewControl::enter_headers()
+{
+    // The current column's header when it does something, else the first one that does.
+    const std::size_t column = header_actionable(current_column_) ? current_column_
+                                                                  : next_actionable_header(detail::NoIndex, true);
+    if (column == detail::NoIndex)
+    {
+        return false;
+    }
+    set_header_cursor(column);
+    return true;
+}
+
 void TableViewControl::set_header_cursor(std::size_t column)
 {
-    if (columns_.empty())
+    if (columns_.empty() || column == detail::NoIndex)
     {
         return;
     }
     header_cursor_ = std::min(column, columns_.size() - 1);
     scroll_column_into_view(header_cursor_);
     mark_dirty(DirtyFlags::Visual);
+    update_ghost(true);
 }
 
 void TableViewControl::lock_star_columns_before(std::size_t column)
 {
+    if (star_holds_.size() != columns_.size())
+    {
+        star_holds_.assign(columns_.size(), NoHold);
+    }
     for (std::size_t c = 0; c < column && c < columns_.size() && c < actual_widths_.size(); ++c)
     {
-        if (columns_[c].width.unit == GridUnit::Fraction)
+        if (columns_[c].width.unit == GridUnit::Fraction && std::isnan(star_holds_[c]))
         {
-            columns_[c].width = actual_widths_[c];
+            star_holds_[c] = actual_widths_[c];
         }
     }
+    hold_viewport_ = view_width();
+}
+
+float TableViewControl::content_width_of(std::size_t c, std::size_t first, std::size_t last, const MeasureContext& context) const
+{
+    const Thickness cpad       = cell_padding(context.theme, row_height_);
+    float           width      = context.measurer.measure(columns_[c].header, header_text_style(context.theme)).width +
+                                 cpad.horizontal() + sort_indicator_room(c, context.theme);
+    const TextStyle cell_style = cell_text_style(context.theme);
+    for (std::size_t p = first; p < last && p < order_.size(); ++p)
+    {
+        const std::size_t row = order_[p];
+        if (row == detail::NoIndex)
+        {
+            continue;
+        }
+        if (const RealizedRow* cells = realize_cells(row); cells != nullptr && c < cells->cells.size() && cells->cells[c])
+        {
+            width = std::max(width,
+                             cells->cells[c]->measure({Unbounded, row_height_}, context).width +
+                                 (fluent_metrics(context.theme) ? cpad.horizontal() : 0.0f));
+            continue;
+        }
+        const auto& text = rows_[row];
+        if (c < text.size())
+        {
+            width = std::max(width,
+                             context.measurer.measure(text[c], cell_style).width +
+                                 lead_padding(c, cpad, context.theme).horizontal());
+        }
+    }
+    return std::ceil(width);
+}
+
+void TableViewControl::fit_column(std::size_t column)
+{
+    if (measurer_ == nullptr || theme_ == nullptr || column >= columns_.size())
+    {
+        return;
+    }
+    const float       offset = list_->scroll_offset();
+    const std::size_t first  = std::min(order_.size(), list_->index_at(offset));
+    const std::size_t last   = std::min(order_.size(), list_->index_at(offset + list_->bounds().height) + 1);
+    // As a drag to that width: within the bounds, the fractions before it held, and fixed after.
+    const float width = clamp_width(content_width_of(column, first, last, MeasureContext{*measurer_, *theme_}),
+                                    columns_[column]);
+    lock_star_columns_before(column);
+    apply_column_width(column, width);
+    if (on_column_resized_)
+    {
+        on_column_resized_(TableViewColumnResizedArgs{.column = column, .width = width});
+    }
+}
+
+void TableViewControl::cancel_resize()
+{
+    if (resizing_ == detail::NoIndex)
+    {
+        return;
+    }
+    // The width the column had before the drag, Auto and fractions included, and the holds.
+    const std::size_t column = std::exchange(resizing_, detail::NoIndex);
+    apply_column_width(column, resize_authored_);
+    star_holds_ = resize_holds_;
+    if (on_column_resized_ && column < actual_widths_.size())
+    {
+        on_column_resized_(TableViewColumnResizedArgs{.column = column, .width = resize_start_w_});
+    }
+    mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
+}
+
+void TableViewControl::release_star_holds()
+{
+    star_holds_.clear();
+}
+
+bool TableViewControl::resize_pinned(std::size_t column) const
+{
+    const TableViewColumn& col = columns_[column];
+    if (col.min_width >= col.max_width)
+    {
+        return true;
+    }
+    if (col.width.unit != GridUnit::Fraction)
+    {
+        return false;
+    }
+    // A star column takes its room from a later star column the user may resize.
+    for (std::size_t c = column + 1; c < columns_.size(); ++c)
+    {
+        if (columns_[c].width.unit == GridUnit::Fraction && columns_[c].can_resize)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 void TableViewControl::resize_column_by(std::size_t column, float delta)
 {
     if (!can_user_resize_columns_ || column >= columns_.size() || column >= actual_widths_.size() ||
-        !columns_[column].can_resize)
+        !columns_[column].can_resize || resize_pinned(column))
     {
         return;
     }
@@ -3716,7 +4010,7 @@ void TableViewControl::resize_column_by(std::size_t column, float delta)
         return;
     }
     lock_star_columns_before(column);
-    set_column_width(column, width);
+    apply_column_width(column, width);
     scroll_column_into_view(column);
     if (on_column_resized_)
     {
@@ -3895,8 +4189,58 @@ void TableViewControl::for_each_child(ChildVisitor visit) const
     }
 }
 
+void TableViewControl::update_ghost(bool instant)
+{
+    const auto offers = [this](std::size_t c)
+    { return c < columns_.size() && can_user_sort_columns_ && columns_[c].can_sort && c != sort_column_; };
+    std::size_t target = detail::NoIndex;
+    if (is_enabled())
+    {
+        if (offers(pressed_header_))
+        {
+            target = pressed_header_;
+        }
+        else if (offers(hovered_header_))
+        {
+            target = hovered_header_;
+        }
+        else if (is_focused() && offers(header_cursor_))
+        {
+            target  = header_cursor_;
+            instant = true; // the keyboard shows it at once
+        }
+    }
+    if (target == ghost_column_)
+    {
+        if (instant && ghost_fade_ < 1.0f)
+        {
+            ghost_fade_ = 1.0f;
+            mark_dirty(DirtyFlags::Visual);
+        }
+        return;
+    }
+    ghost_column_    = target;
+    const bool fades = !instant && animations_enabled() && theme_ != nullptr && theme_->animations_enabled &&
+                       !fluent_contrast(*theme_);
+    ghost_fade_      = fades ? 0.0f : 1.0f;
+    if (fades)
+    {
+        request_tick();
+    }
+    mark_dirty(DirtyFlags::Visual);
+}
+
 void TableViewControl::tick_override(Duration delta)
 {
+    if (ghost_fade_ < 1.0f)
+    {
+        ghost_fade_ = std::min(1.0f, ghost_fade_ + static_cast<float>(animation_delta(delta) / SelectionFadeTime));
+        mark_dirty(DirtyFlags::Visual);
+        if (ghost_fade_ < 1.0f)
+        {
+            request_tick();
+        }
+    }
     if (selection_fade_ < 1.0f)
     {
         selection_fade_ = std::min(1.0f, selection_fade_ + static_cast<float>(animation_delta(delta) / SelectionFadeTime));

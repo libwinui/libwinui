@@ -166,8 +166,10 @@ LIBWINUI_EXPORT struct TableViewColumn
     std::string header;
     /// Fixed DIPs including the cell padding, Auto or a fraction; see TableViewColumnWidth. Cell
     /// text past the resolved width is trimmed with a trailing ellipsis. A user resize makes the
-    /// column fixed at the width it was dragged to, and fixes the fraction columns before it at the
-    /// widths they had, so only the columns after it give or take the room.
+    /// column fixed at the width it was dragged to, and holds the fraction columns before it at the
+    /// widths they had, so only the columns after it give or take the room. The hold ends when a
+    /// column, the rows or the table's width change, and those columns share the room again. A
+    /// fraction column with no resizable fraction column after it cannot be resized.
     TableViewColumnWidth width = 100.0f;
     /// The smallest and largest width, DIPs. The resolved width and a user resize stay inside them.
     float min_width = 20.0f;
@@ -204,7 +206,9 @@ struct TableView;
 /// the horizontal scroll bar. Leading and trailing frozen columns stay in place. A click on a
 /// header sorts by that column through its TableViewSortCycle and draws a chevron. Sorting
 /// reorders the table's own view of the rows, never rows(), and the selection stays on the same
-/// rows. Dragging a header's trailing divider resizes the column between its min and max width.
+/// rows. Dragging a header's trailing divider resizes the column between its min and max width,
+/// Escape cancels the drag, and a double-click on the divider fits the column to its header and
+/// the cells in view.
 ///
 /// A cell shows its text in rows() unless set_cell_factory() builds an Element for it, such as a
 /// check box, a progress bar or an icon beside a caption. Those are built only for the rows in
@@ -215,7 +219,8 @@ struct TableView;
 /// Editing is off until set_read_only(false). Then F2, or a double-click on a cell, opens an
 /// editor in the current cell. That is a TextBox over a text cell, or what
 /// set_cell_editor_factory() builds, which is the only way to edit a template cell. Enter
-/// commits and Escape cancels. A press elsewhere in the table, or focus leaving it, commits.
+/// commits and Escape cancels. Tab and Shift+Tab commit and edit the next or previous editable
+/// cell, and the selection follows. A press elsewhere in the table, or focus leaving it, commits.
 /// on_cell_edited() sees every commit and can reject it, which keeps the editor open. While
 /// editing is possible, Left and Right move the current column instead of scrolling sideways, and
 /// scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
@@ -230,9 +235,10 @@ struct TableView;
 /// and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended
 /// mode, and Ctrl moves without selecting there. Row indices everywhere in this API
 /// (selected_row(), selected_rows(), on_selection_changed(), on_cell_edited()) are indices into
-/// rows(), whatever the sort or grouping. Up from the first row moves onto the column headers.
-/// There Left and Right move between them, Enter or Space sorts, Ctrl+Left and Ctrl+Right narrow
-/// and widen the column, and Down goes back to the rows.
+/// rows(), whatever the sort or grouping. Up from the first row moves onto the column headers
+/// that sort or resize, and a click on one puts the keyboard there. Left and Right move between
+/// them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow
+/// and widen the column by 8 DIP (32 with Shift), and Down goes back to the rows.
 ///
 /// Example:
 /// @code
@@ -354,7 +360,8 @@ public:
     }
     void set_can_user_resize_columns(bool can); ///< See can_user_resize_columns().
 
-    /// Called with the column and its new width in DIPs on every step of a user resize drag.
+    /// Called with the column and its new width in DIPs on every step of a user resize drag, and
+    /// with the width it had before when Escape cancels the drag.
     inline void on_column_resized(Callback<void(const TableViewColumnResizedArgs&)> handler)
     {
         on_column_resized_ = std::move(handler);
@@ -781,9 +788,14 @@ protected:
     /// Ticks the children and the horizontal scroll bar's fade, and commits an edit whose focus
     /// left the table.
     void tick_override(Duration delta) override;
+    /// True while an editor is open: Tab and Shift+Tab commit it and edit the next or the
+    /// previous editable cell, the rows wrapping, and move focus on past the last or the first.
+    [[nodiscard]] bool takes_tab_key() const override;
 
 
 private:
+    // Tab while editing: commits and opens the next (or previous) editable cell.
+    void tab_edit(bool forward);
     // While an editor is open, whatever its focused control claims (a TextBox's Ctrl+C).
     [[nodiscard]] bool takes_shortcut(const KeyEvent& e) const;
     // Enter while an editor is open (it commits), the cursor is on a group header (it toggles) or
@@ -863,11 +875,32 @@ private:
     // The keys while the keyboard is on a column header.
     void handle_header_key(const KeyEvent& e);
     void set_header_cursor(std::size_t column);
+    // A header the keyboard stops on: it sorts or resizes.
+    [[nodiscard]] bool        header_actionable(std::size_t column) const;
+    [[nodiscard]] std::size_t next_actionable_header(std::size_t from, bool forward) const;
+    // Shows the ascending arrow on the unsorted sortable header that is pressed, under the
+    // pointer or under the keyboard, fading it in unless `instant`.
+    void update_ghost(bool instant);
+    // Up onto the headers; false when none of them does anything.
+    bool enter_headers();
     // Narrows or widens `column` by `delta` DIPs, as a divider drag does.
     void resize_column_by(std::size_t column, float delta);
-    // Fixes the fraction columns before `column` at their resolved widths, so resizing `column` moves
-    // its divider by exactly the drag.
+    // Holds the fraction columns before `column` at their resolved widths, so resizing `column`
+    // moves its divider by exactly the drag. The holds last until a column, the rows or the
+    // viewport width change; the columns stay fractions.
     void lock_star_columns_before(std::size_t column);
+    void release_star_holds();
+    // How wide column `c`'s header and the cells of view positions [first, last) are.
+    [[nodiscard]] float content_width_of(std::size_t c, std::size_t first, std::size_t last, const MeasureContext& context) const;
+    // A double-click on a divider: the column as wide as its header and the cells in view.
+    void fit_column(std::size_t column);
+    // Ends a divider drag and puts back the width and holds the column had before it.
+    void cancel_resize();
+    // A column the user cannot resize: its min and max meet, or it is a fraction column with no
+    // later resizable fraction column to give it room.
+    [[nodiscard]] bool resize_pinned(std::size_t column) const;
+    // set_column_width() without releasing the holds, for a user resize.
+    void apply_column_width(std::size_t column, TableViewColumnWidth width);
     // Editing.
     [[nodiscard]] bool               column_editable(std::size_t column) const;
     [[nodiscard]] std::size_t        first_editable_column() const;
@@ -998,6 +1031,10 @@ private:
     // Resolved by arrange (or measure, for the desired size): each column's width and its left
     // edge before the horizontal scroll.
     mutable std::vector<float> actual_widths_;
+    // A user resize's widths for the fraction columns before it, NaN where none, and the viewport
+    // width they were taken at.
+    mutable std::vector<float> star_holds_;
+    float                      hold_viewport_ = 0.0f;
     mutable std::vector<float> column_lefts_;
     // Each column's content width (header and the cells in view), worked out by measure().
     mutable std::vector<float> natural_widths_;
@@ -1031,10 +1068,16 @@ private:
     // Header interaction: the header pressed (for click-to-sort), the divider being dragged.
     std::size_t pressed_header_ = detail::NoIndex;
     std::size_t hovered_header_ = detail::NoIndex;
+    std::size_t header_down_    = detail::NoIndex; // the header a press began on
+    std::size_t ghost_column_   = detail::NoIndex; // the header offering its arrow
+    float       ghost_fade_     = 1.0f;
     std::size_t resizing_       = detail::NoIndex;
     std::size_t header_cursor_  = detail::NoIndex; // the column header the keyboard is on
     float       resize_start_x_ = 0.0f;
     float       resize_start_w_ = 0.0f;
+    // The column's own width and the holds before the drag, for a cancel.
+    TableViewColumnWidth resize_authored_ = 0.0f;
+    std::vector<float>   resize_holds_;
 
 
     std::unique_ptr<VirtualListControl> list_;         // internal body viewport; never exposed

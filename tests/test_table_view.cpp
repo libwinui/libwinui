@@ -371,10 +371,10 @@ TEST_CASE("Arrow keys move the row selection and scroll it into view", "[data-gr
     TableViewControl grid;
     grid.set_columns(make_columns());
     grid.set_rows(make_rows(100));
-    grid.set_selected_row(0);
     grid.set_row_height(20.0f);
-    (void)grid.measure({320, 100}, m, theme); // header 40 + 60px body -> ~3 visible rows
+    (void)grid.measure({320, 100}, m, theme); // a 20 DIP header and 78 DIP of body
     grid.arrange({0, 0, 320, 100});
+    grid.set_selected_row(0); // after the layout, so row 0 stays at the top
     ui::testing::set_focused(grid, true);
 
     grid.handle_key(key_down(Key::ArrowUp)); // from the first row onto the column headers
@@ -1042,6 +1042,43 @@ TEST_CASE("A sort keeps the selected row selected and draws an arrow in the sort
     CHECK(arrows().empty());
 }
 
+TEST_CASE("An unsorted sortable header under the pointer or the keyboard offers the ascending arrow",
+          "[data-grid][sort][render]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Note", .width = 80.0f, .can_sort = false}});
+    grid.set_rows({{"Grace", ""}, {"Ada", ""}});
+    (void)lay_out(grid, 400.0f, 300.0f);
+    const auto arrow_alpha = [&]() -> std::optional<float>
+    {
+        for (const auto& cmd : render(grid).commands)
+        {
+            if (const auto* g = std::get_if<DrawGeometry>(&cmd); g != nullptr && g->fill)
+            {
+                return std::get<Color>(*g->fill).a;
+            }
+        }
+        return std::nullopt;
+    };
+    CHECK_FALSE(arrow_alpha());
+    grid.handle_pointer({header_point(grid, 1), PointerButton::None, PointerAction::Move});
+    CHECK_FALSE(arrow_alpha()); // Note cannot sort
+    grid.handle_pointer({header_point(grid, 0), PointerButton::None, PointerAction::Move});
+    // Hover fades it in over 83 ms.
+    REQUIRE(arrow_alpha() == 0.0f);
+    grid.tick(100ms);
+    CHECK(arrow_alpha() == light().palette.text_fill_secondary.a);
+    grid.handle_pointer({header_point(grid, 0), PointerButton::None, PointerAction::Leave});
+    CHECK_FALSE(arrow_alpha());
+
+    // Sorted, it shows its direction instead.
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(0);
+    grid.handle_key(key_down(Key::ArrowUp));
+    REQUIRE(grid.header_cursor() == 0);
+    CHECK(arrow_alpha() == light().palette.text_fill_secondary.a); // at once from the keyboard
+}
+
 TEST_CASE("A sortable header keeps room for the arrow after its caption", "[data-grid][render]")
 {
     TableViewControl grid;
@@ -1227,12 +1264,115 @@ TEST_CASE("Resizing a column fixes the star columns before it, so its divider fo
     grid.handle_pointer({{start.x + 40.0f, start.y}, PointerButton::Left, PointerAction::Up});
     (void)lay_out(grid, 400.0f, 300.0f);
 
-    // The star column before it keeps its width; the one after it gives up the 40 DIPs.
-    REQUIRE(grid.columns()[0].width == TableViewColumnWidth{name});
+    // The star column before it keeps its width, held rather than made fixed; the one after it
+    // gives up the 40 DIPs.
+    REQUIRE(grid.columns()[0].width.unit == GridUnit::Fraction);
     REQUIRE(grid.columns()[2].width.unit == GridUnit::Fraction);
+    REQUIRE_THAT(grid.column_actual_width(0), WithinAbs(name, 1e-3));
     REQUIRE_THAT(grid.column_actual_width(1), WithinAbs(140.0, 1e-3));
     REQUIRE_THAT(divider_point(grid, 1).x, WithinAbs(start.x + 40.0f, 1e-3));
     REQUIRE_THAT(grid.column_actual_width(2), WithinAbs(bounds.width - name - 140.0f, 1e-3));
+
+    // A new table width ends the hold: the two star columns share the room again.
+    const Rect wider = lay_out(grid, 600.0f, 300.0f);
+    REQUIRE_THAT(grid.column_actual_width(0), WithinAbs((wider.width - 140.0f) * 0.5f, 1e-3));
+    REQUIRE_THAT(grid.column_actual_width(2), WithinAbs((wider.width - 140.0f) * 0.5f, 1e-3));
+}
+
+TEST_CASE("Escape or disabling the table cancels a divider drag and restores the column's own width",
+          "[data-grid][input]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = GridLength::fraction(1.0f)},
+                      {.header = "Role", .width = GridLength::auto_()},
+                      {.header = "Notes", .width = GridLength::fraction(1.0f)}});
+    grid.set_rows(make_rows(3));
+    (void)lay_out(grid, 400.0f, 300.0f);
+    ui::testing::set_focused(grid, true);
+    const float role = grid.column_actual_width(1);
+    const float name = grid.column_actual_width(0);
+
+    const auto drag = [&]
+    {
+        const Point start = divider_point(grid, 1);
+        grid.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+        grid.handle_pointer({{start.x + 40.0f, start.y}, PointerButton::None, PointerAction::Move});
+        (void)lay_out(grid, 400.0f, 300.0f);
+        REQUIRE(grid.columns()[1].width.unit == GridUnit::Dip);
+    };
+    drag();
+    CHECK(grid.handle_key(key_down(Key::Escape)));
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK(grid.columns()[1].width.unit == GridUnit::Auto); // not pinned
+    CHECK_THAT(grid.column_actual_width(1), WithinAbs(role, 1e-3));
+    CHECK_THAT(grid.column_actual_width(0), WithinAbs(name, 1e-3));
+    CHECK_FALSE(grid.cursor_at(Point{1.0f, 200.0f}).has_value()); // the drag is over
+
+    drag();
+    grid.set_enabled(false);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK(grid.columns()[1].width.unit == GridUnit::Auto);
+}
+
+TEST_CASE("A double-click on a divider fits the column to its header and cells in view", "[data-grid][input]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 60.0f}, {.header = "Notes", .width = GridLength::fraction(1.0f)}});
+    grid.set_rows({{"A much longer cell", "x"}, {"Ada", "y"}});
+    (void)lay_out(grid, 400.0f, 300.0f);
+    std::vector<TableViewColumnResizedArgs> resized;
+    grid.on_column_resized([&](const TableViewColumnResizedArgs& args) { resized.push_back(args); });
+
+    HeadlessTextMeasurer m;
+    const float          fit = std::ceil(m.measure("A much longer cell", light().text_style).width + 24.0f);
+    PointerEvent         press{divider_point(grid, 0), PointerButton::Left, PointerAction::Down};
+    press.click_count = 2;
+    grid.handle_pointer(press);
+    grid.handle_pointer({divider_point(grid, 0), PointerButton::Left, PointerAction::Up});
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK_THAT(grid.column_actual_width(0), WithinAbs(fit, 1e-3));
+    REQUIRE(resized.size() == 1);
+    CHECK(resized[0].width == fit);
+
+    // A touch double-tap does not.
+    std::vector<TableViewColumn> columns = grid.columns();
+    columns[0].width                     = 60.0f;
+    grid.set_columns(columns);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    press.position = divider_point(grid, 0);
+    press.device   = PointerDeviceType::Touch;
+    grid.handle_pointer(press);
+    grid.handle_pointer({divider_point(grid, 0), PointerButton::Left, PointerAction::Up});
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK_THAT(grid.column_actual_width(0), WithinAbs(60.0, 1e-3));
+}
+
+TEST_CASE("A column whose min and max meet, or a last star column, shows no resize divider", "[data-grid][input]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Fixed", .width = 100.0f, .min_width = 100.0f, .max_width = 100.0f},
+                      {.header = "Star", .width = GridLength::fraction(1.0f)},
+                      {.header = "Locked", .width = GridLength::fraction(1.0f), .can_resize = false},
+                      {.header = "Last", .width = 80.0f}});
+    grid.set_rows(make_rows(3));
+    (void)lay_out(grid, 500.0f, 300.0f);
+    CHECK_FALSE(grid.cursor_at(divider_point(grid, 0)).has_value()); // min == max
+    CHECK_FALSE(grid.cursor_at(divider_point(grid, 1)).has_value()); // only a locked star column after it
+    CHECK(grid.cursor_at(divider_point(grid, 3)).has_value());
+
+    // A locked star column keeps its share when a column before it is resized.
+    std::vector<TableViewColumn> columns = grid.columns();
+    columns[1].width                     = 100.0f;
+    grid.set_columns(columns);
+    (void)lay_out(grid, 500.0f, 300.0f);
+    const float locked = grid.column_actual_width(2);
+    const Point start  = divider_point(grid, 1);
+    grid.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+    grid.handle_pointer({{start.x + 30.0f, start.y}, PointerButton::None, PointerAction::Move});
+    grid.handle_pointer({{start.x + 30.0f, start.y}, PointerButton::Left, PointerAction::Up});
+    (void)lay_out(grid, 500.0f, 300.0f);
+    CHECK(grid.columns()[2].width.unit == GridUnit::Fraction);
+    CHECK_THAT(grid.column_actual_width(2), WithinAbs(locked - 30.0f, 1e-3));
 }
 
 TEST_CASE("Left and Right scroll the columns sideways only when they overflow", "[data-grid][scroll][input]")
@@ -2383,7 +2523,7 @@ TEST_CASE("An edit in a TableView of an ObservableVector replaces the item", "[d
     CHECK(table->rows()[0][1] == "BEE"); // a cell derived from the item follows it
 }
 
-TEST_CASE("In a window the table keeps focus while editing, and Tab out of the edit commits it",
+TEST_CASE("In a window the table keeps focus while editing, and Tab moves the edit on, then focus",
           "[data-grid][edit][focus]")
 {
     HeadlessUI                       ui = create_headless();
@@ -2422,12 +2562,41 @@ TEST_CASE("In a window the table keeps focus while editing, and Tab out of the e
     REQUIRE(table->is_editing());
     REQUIRE(win.focused() == grid); // the editor is lent the keys, never focused itself
 
-    seams(win).handle_key({Key::Tab, KeyAction::Down}); // to the first template cell's check box
-    REQUIRE(win.focused() == table->cell_element(0, 1));
-    REQUIRE(table->is_editing());
-    ui.tick(16ms);
-    REQUIRE_FALSE(table->is_editing());
+    // Tab commits and edits the next editable cell: the template column has no editor, so the
+    // next row's name. The selection follows.
+    seams(win).handle_key({Key::Tab, KeyAction::Down});
+    ui.layout({400, 400});
     REQUIRE(items.get()[0].name == "zed");
+    REQUIRE(table->is_editing());
+    CHECK(table->editing_row() == 1);
+    CHECK(table->editing_column() == 0);
+    CHECK(table->selected_row() == 1);
+    REQUIRE(win.focused() == grid);
+
+    // Shift+Tab goes back; Tab past the last editable cell commits and moves focus on.
+    seams(win).handle_key({Key::Tab, KeyAction::Down, {.shift = true}});
+    CHECK(table->editing_row() == 0);
+    seams(win).handle_key({Key::Tab, KeyAction::Down});
+    seams(win).handle_key({Key::Tab, KeyAction::Down});
+    REQUIRE_FALSE(table->is_editing());
+    CHECK(win.focused() != grid);
+}
+
+TEST_CASE("A rejected commit keeps the editor on Tab", "[data-grid][edit]")
+{
+    TableViewControl grid;
+    grid.set_columns(make_columns());
+    grid.set_rows(make_rows(2));
+    grid.set_read_only(false);
+    grid.on_cell_edited([](const TableViewCellEditArgs&) { return ui::Cancel; });
+    (void)lay_out(grid, 400.0f, 300.0f);
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(0);
+    grid.handle_key(key_down(Key::F2));
+    REQUIRE(grid.is_editing());
+    CHECK(grid.handle_key(key_down(Key::Tab)));
+    CHECK(grid.editing_row() == 0);
+    CHECK(grid.editing_column() == 0);
 }
 
 // ---- grouping ----
@@ -2863,14 +3032,101 @@ TEST_CASE("Up from the first row reaches the column headers, which sort and resi
     KeyEvent widen{Key::ArrowRight, KeyAction::Down};
     widen.modifiers.ctrl = true;
     grid.handle_key(widen);
+    CHECK(resized.empty()); // Ctrl does not resize
+    widen.modifiers = {.alt = true};
+    grid.handle_key(widen);
     REQUIRE(resized.size() == 1);
     CHECK(resized[0].column == 1);
     CHECK(resized[0].width == 88.0f);
-    CHECK(grid.header_cursor() == 1); // Ctrl resizes and stays put
+    CHECK(grid.header_cursor() == 1); // Alt resizes and stays put
+    (void)lay_out(grid, 400.0f, 300.0f);
+    KeyEvent narrow{Key::ArrowLeft, KeyAction::Down};
+    narrow.modifiers = {.shift = true, .alt = true};
+    grid.handle_key(narrow);
+    REQUIRE(resized.size() == 2);
+    CHECK(resized[1].width == 56.0f); // Shift steps four times as far
 
     grid.handle_key(key_down(Key::ArrowDown));
     CHECK(grid.header_cursor() == std::nullopt);
-    CHECK(grid.selected_row() == 1); // the first row in view order, "Ada"
+    CHECK(grid.selected_row() == 0); // back to the row the keyboard was on, Grace
+}
+
+TEST_CASE("The keyboard stops only on headers that sort or resize, and Space sorts on its release",
+          "[data-grid][sort][focus]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f},
+                      {.header = "Note", .width = 80.0f, .can_resize = false, .can_sort = false},
+                      {.header = "Age", .width = 80.0f}});
+    grid.set_rows({{"Grace", "", "85"}, {"Ada", "", "36"}});
+    (void)lay_out(grid, 400.0f, 300.0f);
+    ui::testing::set_focused(grid, true);
+
+    grid.set_selected_row(0);
+    grid.set_current_column(1); // the Note column does nothing in the header
+    grid.handle_key(key_down(Key::ArrowUp));
+    CHECK(grid.header_cursor() == 0);
+    grid.handle_key(key_down(Key::ArrowRight));
+    CHECK(grid.header_cursor() == 2); // Note is skipped
+    grid.handle_key(key_down(Key::Home));
+    CHECK(grid.header_cursor() == 0);
+    grid.handle_key(key_down(Key::End));
+    CHECK(grid.header_cursor() == 2);
+
+    grid.handle_key(key_down(Key::Space));
+    CHECK(grid.sort_column() == std::nullopt);
+    grid.handle_key({Key::Space, KeyAction::Up});
+    CHECK(grid.sort_column() == 2);
+
+    // A click puts the keyboard on the header when it is released.
+    grid.handle_key(key_down(Key::ArrowDown));
+    REQUIRE(grid.header_cursor() == std::nullopt);
+    grid.handle_pointer({header_point(grid, 0), PointerButton::Left, PointerAction::Down});
+    CHECK(grid.header_cursor() == std::nullopt);
+    grid.handle_pointer({header_point(grid, 0), PointerButton::Left, PointerAction::Up});
+    CHECK(grid.header_cursor() == 0);
+}
+
+TEST_CASE("Up stays on the rows when no header sorts or resizes", "[data-grid][focus]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}});
+    grid.set_rows({{"Grace"}, {"Ada"}});
+    grid.set_can_user_sort_columns(false);
+    grid.set_can_user_resize_columns(false);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(0);
+    grid.handle_key(key_down(Key::ArrowUp));
+    CHECK(grid.header_cursor() == std::nullopt);
+    CHECK(grid.selected_row() == 0);
+}
+
+TEST_CASE("Down from the column headers goes to a row in view, never back to the first one", "[data-grid][focus]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}});
+    grid.set_rows(make_rows(100));
+    grid.set_row_height(20.0f);
+    (void)lay_out(grid, 300.0f, 222.0f); // ten rows in view
+    ui::testing::set_focused(grid, true);
+
+    grid.set_selected_row(0);
+    grid.handle_key(key_down(Key::ArrowUp));
+    REQUIRE(grid.header_cursor() == 0);
+    // The wheel scrolls the rows away under the header.
+    const Point body{grid.bounds().left() + 50.0f, grid.bounds().top() + 100.0f};
+    for (int i = 0; i < 5 && contains(drawn_text(render(grid)), "Name 0"); ++i)
+    {
+        grid.handle_pointer({body, PointerButton::None, PointerAction::Wheel, 120.0f});
+        (void)lay_out(grid, 300.0f, 222.0f);
+    }
+    REQUIRE_FALSE(contains(drawn_text(render(grid)), "Name 0"));
+    grid.handle_key(key_down(Key::ArrowDown));
+    CHECK(grid.header_cursor() == std::nullopt);
+    REQUIRE(grid.selected_row().value_or(0) > 0); // not row 0, out of view
+    (void)lay_out(grid, 300.0f, 222.0f);
+    CHECK(contains(drawn_text(render(grid)), "Name " + std::to_string(*grid.selected_row())));
 }
 
 TEST_CASE("on_sorting can keep the current order", "[data-grid][sort]")
