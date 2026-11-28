@@ -80,9 +80,29 @@ ImageControl::ImageControl(ImageSource source)
 
 void ImageControl::set_source(ImageSource source)
 {
+    // A source that still decodes shows the last picture that finished, also through several
+    // quick swaps.
+    if (source.load_state() != ImageLoadState::Loading)
+    {
+        previous_ = ImageSource{};
+    }
+    else if (!source_.empty() && source_.load_state() == ImageLoadState::Loaded)
+    {
+        previous_ = std::move(source_);
+    }
+    else if (source_.load_state() != ImageLoadState::Loading)
+    {
+        previous_ = ImageSource{};
+    }
     source_       = std::move(source);
     seen_load_    = source_.load_state();
     load_watched_ = false; // a tick follows whatever set it, and tick_override() watches the decode from there
+    if (!previous_.empty())
+    {
+        // The kept picture goes on as it was, an animation still playing, until this one loads.
+        mark_dirty(DirtyFlags::Visual);
+        return;
+    }
     opened();
 }
 
@@ -146,20 +166,28 @@ void ImageControl::tick_override(Duration delta)
         if (seen_load_ == ImageLoadState::Loading)
         {
             watch_load();
+            if (previous_.empty())
+            {
+                return;
+            }
+            // The kept picture plays on below while this one decodes.
+        }
+        else
+        {
+            previous_ = ImageSource{};
+            opened();
+            if (seen_load_ == ImageLoadState::Loaded && on_image_opened_)
+            {
+                on_image_opened_();
+            }
+            else if (seen_load_ == ImageLoadState::Failed && on_image_failed_)
+            {
+                on_image_failed_(source_.load_error());
+            }
             return;
         }
-        opened();
-        if (seen_load_ == ImageLoadState::Loaded && on_image_opened_)
-        {
-            on_image_opened_();
-        }
-        else if (seen_load_ == ImageLoadState::Failed && on_image_failed_)
-        {
-            on_image_failed_(source_.load_error());
-        }
-        return;
     }
-    const AnimatedImage* animated = source_.animated();
+    const AnimatedImage* animated = shown().animated();
     if (stopped_ || animated == nullptr || !animated->animated())
     {
         return;
@@ -232,7 +260,7 @@ void ImageControl::on_screen_changed(bool on_screen)
 Size ImageControl::scaled(Size available, StretchDirection preferred, StretchDirection* chosen) const
 {
     // The scale factor, with 0 standing for infinity.
-    const Size natural    = source_.natural_size();
+    const Size natural    = shown().natural_size();
     const bool inf_width  = !std::isfinite(available.width);
     const bool inf_height = !std::isfinite(available.height);
     float      scale_x    = 1.0f;
@@ -292,7 +320,7 @@ Size ImageControl::scaled(Size available, StretchDirection preferred, StretchDir
 
 Size ImageControl::measure_override(Size available, const MeasureContext&) const
 {
-    if (source_.empty())
+    if (shown().empty())
     {
         measured_ = {};
         return {};
@@ -309,7 +337,7 @@ Size ImageControl::measure_override(Size available, const MeasureContext&) const
 ImageControl::Placement ImageControl::placement() const
 {
     const Rect& slot    = bounds();
-    const Size  natural = source_.natural_size();
+    const Size  natural = shown().natural_size();
     if (natural.width <= 0.0f || natural.height <= 0.0f || slot.width <= 0.0f || slot.height <= 0.0f)
     {
         return Placement{slot, slot};
@@ -374,7 +402,7 @@ ImageControl::Placement ImageControl::placement() const
 
 void ImageControl::render_override(Renderer& renderer, const RenderContext&) const
 {
-    if (source_.empty())
+    if (shown().empty())
     {
         return;
     }
@@ -384,7 +412,7 @@ void ImageControl::render_override(Renderer& renderer, const RenderContext&) con
         return;
     }
 
-    if (const SvgImage* svg = source_.svg())
+    if (const SvgImage* svg = shown().svg())
     {
         const bool clip = p.content.left() < p.visible.left() || p.content.top() < p.visible.top() ||
                           p.content.right() > p.visible.right() || p.content.bottom() > p.visible.bottom();
@@ -400,8 +428,8 @@ void ImageControl::render_override(Renderer& renderer, const RenderContext&) con
         return;
     }
 
-    const Bitmap* image = source_.bitmap();
-    if (const AnimatedImage* animated = source_.animated())
+    const Bitmap* image = shown().bitmap();
+    if (const AnimatedImage* animated = shown().animated())
     {
         image = &animated->frames[std::min(frame_, animated->frames.size() - 1)];
     }

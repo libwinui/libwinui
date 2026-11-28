@@ -140,7 +140,7 @@ The picture shown.
 void set_source(ImageSource source)
 ```
 
-Replaces the picture and updates layout. Starts an animated source playing when its `auto_play` says so. A source still loading through [ImageSource::load()](../rendering/image-source.md#load) draws nothing until its decode is done. Then the control updates its layout and raises [on_image_opened()](#on_image_opened) or [on_image_failed()](#on_image_failed). The window stays idle while the picture decodes.
+Replaces the picture and updates layout. Starts an animated source playing when its `auto_play` says so. While a source from [ImageSource::load()](../rendering/image-source.md#load) decodes, the picture it replaces keeps showing at its size (nothing, if there was none), and an animation keeps playing. Then the control updates its layout and raises [on_image_opened()](#on_image_opened) or [on_image_failed()](#on_image_failed); a failed load ends blank. Unless the kept picture is an animation, the window stays idle while the picture decodes.
 
 ### on_image_opened
 
@@ -196,7 +196,7 @@ Sets the nine-grid insets. Redraws.
 bool is_animated() const
 ```
 
-Whether the source has more than one frame.
+Whether the picture shown has more than one frame. While a source from [ImageSource::load()](../rendering/image-source.md#load) decodes, that is the picture it replaces, and [play()](#play), [stop()](#stop) and [current_frame()](#current_frame) act on its animation. The new source starts as its `auto_play` says once it shows.
 
 ### is_playing
 

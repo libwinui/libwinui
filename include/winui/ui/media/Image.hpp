@@ -71,9 +71,11 @@ public:
         return source_;
     }
     /// Replaces the picture and updates layout. Starts an animated source playing when its
-    /// `auto_play` says so. A source still loading through ImageSource::load() draws nothing until
-    /// its decode is done. Then the control updates its layout and raises on_image_opened() or
-    /// on_image_failed(). The window stays idle while the picture decodes.
+    /// `auto_play` says so. While a source from ImageSource::load() decodes, the picture it replaces
+    /// keeps showing at its size (nothing, if there was none), and an animation keeps playing. Then
+    /// the control updates its layout and raises on_image_opened() or on_image_failed(); a failed
+    /// load ends blank. Unless the kept picture is an animation, the window stays idle while the
+    /// picture decodes.
     void set_source(ImageSource source);
 
     /// Fires when a source made by ImageSource::load() has finished decoding and shows.
@@ -116,10 +118,12 @@ public:
     }
 
     // ---- animated sources ----
-    /// Whether the source has more than one frame.
+    /// Whether the picture shown has more than one frame. While a source from ImageSource::load()
+    /// decodes, that is the picture it replaces, and play(), stop() and current_frame() act on its
+    /// animation. The new source starts as its `auto_play` says once it shows.
     [[nodiscard]] inline bool is_animated() const
     {
-        const AnimatedImage* image = source_.animated();
+        const AnimatedImage* image = shown().animated();
         return image != nullptr && image->animated();
     }
     /// Whether the animation plays. play() sets it and stop() clears it. An animation that ran to
@@ -177,11 +181,17 @@ private:
         Vertical,
     };
     [[nodiscard]] Size scaled(Size available, StretchDirection preferred, StretchDirection* chosen) const;
-    void               restart_animation();
-    void               opened();     // what set_source() does once the picture is there
-    void               watch_load(); // has a load() still decoding wake the window when it is done
+    // What measure and render use: the replaced picture while a new one decodes.
+    [[nodiscard]] inline const ImageSource& shown() const
+    {
+        return previous_.empty() ? source_ : previous_;
+    }
+    void restart_animation();
+    void opened();     // what set_source() does once the picture is there
+    void watch_load(); // has a load() still decoding wake the window when it is done
 
     ImageSource      source_{};
+    ImageSource      previous_{};                            // shown while source_ decodes
     ImageLoadState   seen_load_    = ImageLoadState::Loaded; // as last seen by tick_override()
     bool             load_watched_ = false; // the decode wakes the window when it is done (ImageSource::when_loaded())
     Callback<void()> on_image_opened_;
