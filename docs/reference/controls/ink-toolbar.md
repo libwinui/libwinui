@@ -705,7 +705,7 @@ Shows the tool's name.
 AutomationRole automation_role() const override
 ```
 
-[Button](button.md#uibutton) for the pens, Custom for the eraser and a custom tool.
+[Button](button.md#uibutton) for a tool with a flyout, Custom for a custom tool without one.
 
 ### automation_name_fallback
 
@@ -1011,7 +1011,7 @@ The selected stencil's name.
 AutomationRole automation_role() const override
 ```
 
-A button that toggles, and expands and collapses its flyout.
+A split button that toggles and opens its flyout when it offers both stencils, else a toggle button.
 
 ### automation_name_fallback
 
