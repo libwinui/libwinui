@@ -1174,6 +1174,58 @@ TEST_CASE("Minimal puts the toggle button beside the back button and swaps in th
     CHECK_FALSE(view.is_pane_open());
 }
 
+TEST_CASE("A top-bar icon-only parent's pill covers its chevron", "[navigation-view][layout]")
+{
+    HeadlessTextMeasurer   m;
+    const Theme            theme = Theme::light();
+    NavigationShellControl view;
+    view.set_pane_display_mode(NavigationShellPaneDisplayMode::Top);
+    NavEntry parent{""};
+    parent.icon = Glyph;
+    parent.children.push_back(NavEntry{"Child"});
+    std::vector<NavEntry> items;
+    items.push_back(std::move(parent));
+    view.set_items(std::move(items));
+    lay_out(view, m, theme, {900.0f, 500.0f});
+
+    // A 40 slot plus the 40 chevron column. The pill is that less the 2 DIP margins, and the
+    // selected item's indicator centers under all of it.
+    const Rect slot = *view.item_bounds(0);
+    CHECK_THAT(slot.width, WithinAbs(80.0f, 1e-3));
+    TestRenderer r;
+    view.render(r, theme);
+    const FillRoundedRect* bar = nullptr;
+    for (const auto& c : r.commands)
+    {
+        if (const auto* f = std::get_if<FillRoundedRect>(&c); f && f->color == theme.accent_button_normal.background)
+        {
+            bar = f;
+        }
+    }
+    REQUIRE(bar != nullptr);
+    CHECK_THAT(bar->bounds.center().x, WithinAbs(slot.x + 2.0f + 38.0f, 1e-3));
+}
+
+TEST_CASE("A Minimal header with no buttons beside it stays inside the content", "[navigation-view][layout]")
+{
+    HeadlessTextMeasurer   m;
+    const Theme            theme = Theme::light();
+    NavigationShellControl view;
+    view.set_pane_display_mode(NavigationShellPaneDisplayMode::LeftMinimal);
+    view.set_pane_toggle_button_visible(false);
+    view.set_back_button_visible(AutoVisibility::Collapsed);
+    view.set_items(icon_items({"One"}));
+    view.set_header("Header");
+    lay_out(view, m, theme, {800.0f, 500.0f});
+
+    // One button's 40 less the 24 Minimal margin.
+    TestRenderer r;
+    view.render(r, theme);
+    const DrawTextRun* header = text_of(r, "Header");
+    REQUIRE(header != nullptr);
+    CHECK_THAT(header->bounds.x - view.content_bounds().x, WithinAbs(16.0f, 1e-3));
+}
+
 TEST_CASE("The header shows above the page when set, and always_show_header off hides it outside Minimal",
           "[navigation-view][layout]")
 {

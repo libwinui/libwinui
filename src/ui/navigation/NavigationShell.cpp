@@ -1906,6 +1906,11 @@ void NavigationShellControl::layout_content(const Rect& grid)
             float padding = toggle_visible_ ? NavigationShellButtonWidth : 0.0f;
             padding += show_back_button() ? BackColumnWidth : 0.0f;
             padding += show_close_button() ? BackColumnWidth : 0.0f;
+            // With no buttons the negative Minimal margin would push the header out of the content.
+            if (padding == 0.0f)
+            {
+                padding = NavigationShellButtonWidth;
+            }
             x = inner.x + padding + HeaderLeftMinimal;
         }
         const float h = std::max(NavigationShellHeaderMinHeight, header_text_height_);
@@ -3184,13 +3189,15 @@ std::pair<float, float> stretch(float from_lo, float to_lo, float length, double
     return {lo, hi};
 }
 
-// A top-bar item's pill: its slot less the item margin, or for an icon-only item a 36px square
-// with a 2px margin (Settings is always that).
+// A top-bar item's pill: its slot less the item margin, or for an icon-only item 36 tall with a
+// 2px margin, as wide as its slot so a chevron or badge sits inside it (Settings is a square).
 Rect top_pill(const Rect& slot, bool icon_only)
 {
-    return icon_only
-               ? Rect{slot.x + 2.0f, slot.y + (slot.height - TopIconOnlySize) * 0.5f, TopIconOnlySize, TopIconOnlySize}
-               : inset_item_row(slot);
+    return icon_only ? Rect{slot.x + 2.0f,
+                            slot.y + (slot.height - TopIconOnlySize) * 0.5f,
+                            std::max(TopIconOnlySize, slot.width - 4.0f),
+                            TopIconOnlySize}
+                     : inset_item_row(slot);
 }
 } // namespace
 
@@ -3615,7 +3622,7 @@ void NavigationShellControl::render_top_slot(Renderer& renderer, const Theme& th
         draw_item_icon(renderer,
                        theme,
                        settings ? nullptr : e,
-                       Rect{pill.x + (pill.width - NavigationShellIconSize) * 0.5f,
+                       Rect{pill.x + (TopIconOnlySize - NavigationShellIconSize) * 0.5f,
                             pill.y + (pill.height - NavigationShellIconSize) * 0.5f,
                             NavigationShellIconSize,
                             NavigationShellIconSize},
@@ -3627,7 +3634,7 @@ void NavigationShellControl::render_top_slot(Renderer& renderer, const Theme& th
                             theme,
                             open ? glyphs::NavChevronExpanded : glyphs::NavChevronCollapsed,
                             open ? ArrowDirection::Up : ArrowDirection::Down,
-                            Rect{pill.right(), pill.y, ChevronBoxWidth, pill.height},
+                            Rect{pill.x + TopIconOnlySize, pill.y, ChevronBoxWidth, pill.height},
                             color,
                             NavigationShellChevronGlyphSize);
         }
