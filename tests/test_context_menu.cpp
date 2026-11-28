@@ -198,7 +198,8 @@ TEST_CASE("A TreeView's item_context_menu gets the node and selects it", "[conte
     CHECK(ran == "Pictures");
 }
 
-TEST_CASE("A TableView's item_context_menu gets the row's item and selects it", "[context-menu][data-grid]")
+TEST_CASE("A TableView's item_context_menu gets the row's item and selects a row that isn't selected",
+          "[context-menu][data-grid]")
 {
     HeadlessUI                      ui;
     std::string                     ran;
@@ -207,6 +208,7 @@ TEST_CASE("A TableView's item_context_menu gets the row's item and selects it", 
         .items             = std::vector<Row>{{"alpha"}, {"beta"}, {"gamma"}},
         .columns           = {ui::TableColumn<Row>{.header = "Name", .text = [](const Row& r) { return r.name; }}},
         .row_height        = 20.0f,
+        .selection_mode    = SelectionMode::Extended,
         .height            = 300.0f,
         .control           = table,
         .item_context_menu = [&](const Row& row) -> std::vector<MenuItem>
@@ -214,10 +216,106 @@ TEST_CASE("A TableView's item_context_menu gets the row's item and selects it", 
     });
     ui.layout({600, 400});
     const Rect body = table->bounds();
+    table->set_selected_row(0);
 
-    // The header is a row tall; the second row starts 20 below it.
+    // The header is a row tall; the second row starts 20 below it. The menu's row replaces the
+    // selection, so an entry acting on the selection acts on it.
     REQUIRE(right_click(ui, Point{body.left() + 30.0f, body.top() + 20.0f + 30.0f + 3.0f}));
-    CHECK(table->selected_row() == 1);
+    CHECK(table->selected_rows() == std::vector<std::size_t>{1});
     press(ui, Key::Enter);
     CHECK(ran == "beta");
+
+    // A row inside a multiple selection keeps it.
+    table->set_selected_rows({0, 2});
+    REQUIRE(right_click(ui, Point{body.left() + 30.0f, body.top() + 20.0f + 40.0f + 3.0f}));
+    CHECK(table->selected_rows() == std::vector<std::size_t>{0, 2});
+    press(ui, Key::Enter);
+    CHECK(ran == "gamma");
+
+    // Shift+F10 on the keyboard's row selects it too. The keyboard stays on row 0 when its
+    // selection is cleared.
+    table->set_selected_rows({0});
+    table->set_selected_rows({});
+    REQUIRE(right_click(ui, std::nullopt));
+    CHECK(table->selected_rows() == std::vector<std::size_t>{0});
+}
+
+TEST_CASE("A TableView's menus resolve cell, column, row and table, and header, column and table",
+          "[context-menu][data-grid]")
+{
+    HeadlessUI                      ui;
+    std::string                     ran;
+    ui::Control<ui::TableView<Row>> table;
+    const auto                      entry = [&ran](std::string text) -> std::vector<MenuItem>
+    { return {{.text = text, .on_click = [&ran, text] { ran = text; }}}; };
+    ui.window().set_content(ui::TableView<Row>{
+        .items = std::vector<Row>{{"alpha"}, {"beta"}},
+        .columns =
+            {ui::TableColumn<Row>{.header              = "Name",
+                                  .width               = 100.0f,
+                                  .text                = [](const Row& r) { return r.name; },
+                                  .context_menu        = [&](const Row& r) { return entry("name " + r.name); },
+                                  .header_context_menu = [&] { return entry("name header"); }},
+             ui::TableColumn<Row>{.header = "Other", .width = 100.0f, .text = [](const Row&) { return std::string{}; }}},
+        .row_height         = 20.0f,
+        .height             = 300.0f,
+        .control            = table,
+        .item_context_menu  = [&](const Row& r) { return entry("row " + r.name); },
+        .table_context_menu = [&] { return entry("table"); },
+    });
+    ui.layout({600, 400});
+    const Rect b    = table->bounds();
+    const auto pick = [&](Point at)
+    {
+        ran.clear();
+        REQUIRE(right_click(ui, at));
+        press(ui, Key::Enter);
+        return ran;
+    };
+    CHECK(pick({b.left() + 30.0f, b.top() + 20.0f + 30.0f}) == "name beta"); // the Name cell
+    CHECK(pick({b.left() + 130.0f, b.top() + 20.0f + 30.0f}) == "row beta"); // another cell
+    CHECK(pick({b.left() + 30.0f, b.top() + 10.0f}) == "name header");       // the Name header
+    CHECK(pick({b.left() + 130.0f, b.top() + 10.0f}) == "table");            // a header without one
+    CHECK(pick({b.left() + 30.0f, b.top() + 200.0f}) == "table");            // below the rows
+    CHECK(table->selected_row() == 1);                                       // the row menus selected their row
+
+    // Shift+F10 opens the menu where the keyboard is: the header it moved to.
+    ran.clear();
+    REQUIRE(right_click(ui, std::nullopt));
+    press(ui, Key::Enter);
+    CHECK(ran == "name header");
+}
+
+TEST_CASE("A right-click on a TableView's pinned group header opens the group header's menu",
+          "[context-menu][data-grid][group][sticky]")
+{
+    HeadlessUI                            ui;
+    std::string                           ran;
+    std::vector<std::vector<std::string>> rows;
+    std::vector<std::string>              keys;
+    for (int i = 0; i < 40; ++i)
+    {
+        rows.push_back({"row " + std::to_string(i)});
+        keys.emplace_back(i < 20 ? "First" : "Second");
+    }
+    auto  owned = std::make_unique<TableViewControl>();
+    auto* grid  = owned.get();
+    grid->set_columns({{.header = "Name", .width = 100.0f}});
+    grid->set_rows(std::move(rows));
+    grid->set_group_keys(std::move(keys));
+    const auto entry = [&ran](std::string text) -> std::vector<MenuItem>
+    { return {{.text = text, .on_click = [&ran, text] { ran = text; }}}; };
+    grid->set_group_header_context_menu([=](std::size_t group) { return entry("group " + std::to_string(group)); });
+    grid->set_item_context_menu([=](std::size_t row) { return entry("row " + std::to_string(row)); });
+    ui.window().set_content(std::unique_ptr<Element>(std::move(owned)));
+    ui.layout({600, 400});
+    grid->set_selected_row(15); // scrolls into the first group, past its header row
+    ui.layout({600, 400});
+    REQUIRE(grid->scroll_offset() > 0.0f);
+
+    // The pinned header sits at the top of the body, under the column headers.
+    const Rect b = grid->bounds();
+    REQUIRE(right_click(ui, Point{b.left() + 50.0f, b.top() + 1.0f + 32.0f + 10.0f}));
+    press(ui, Key::Enter);
+    CHECK(ran == "group 0");
 }

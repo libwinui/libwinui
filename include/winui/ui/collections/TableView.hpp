@@ -191,6 +191,8 @@ LIBWINUI_EXPORT struct TableViewColumn
     /// Whether the column's cells are never edited, even in a table that allows editing
     /// (TableViewControl::set_read_only(false)). A read-only column can still be the current one.
     bool read_only = false;
+    /// Whether the column shows. A hidden one takes no room and the keyboard skips it.
+    bool visible = true;
 };
 
 class TableViewHeaderAutomation; // TableView.cpp: the header strip as screen readers see it
@@ -346,6 +348,8 @@ public:
     }
     /// Sets one column's width. A user resize does this, then raises on_column_resized().
     void set_column_width(std::size_t column, TableViewColumnWidth width);
+    /// Shows or hides one column (TableViewColumn::visible). Keeps the sort and the widths.
+    void set_column_visible(std::size_t column, bool visible);
     /// Pins one column, or lets it scroll again (TableViewColumn::frozen). Keeps the sort.
     void set_column_frozen(std::size_t column, bool frozen);
     /// Pins one column against the right edge, or lets it scroll again
@@ -493,15 +497,43 @@ public:
         on_selection_changed_ = std::move(handler);
     }
     /// Sets the context menu of row `row`, an index into rows(). It is asked for on a right-click
-    /// on the row, or on Shift+F10 or the Menu key while the row is the current one. The row is
-    /// selected first, unless it already is or the selection mode is None. An empty list opens no
-    /// menu. Replaces any previous one.
+    /// on the row, or on Shift+F10 or the Menu key while the row is the current one, when the
+    /// cell's menu (set_cell_context_menu()) is empty. The request moves the keyboard to the row
+    /// and selects it when it isn't selected yet, so a row inside a multiple selection keeps the
+    /// selection. An empty list falls back to the table's menu. Replaces any previous one.
     inline void set_item_context_menu(Callback<std::vector<MenuItem>(std::size_t row)> menu)
     {
         item_context_menu_ = std::move(menu);
     }
-    /// Opens the row's context menu (set_item_context_menu()) when no on_context_requested()
-    /// handler inside the row took the request.
+    /// Sets the context menu of a body cell, by its row (an index into rows()) and column. It is
+    /// asked first, on a right-click on the cell or on Shift+F10 or the Menu key while the keyboard
+    /// is on it, and an empty list falls back to the row's menu. The request selects the row as
+    /// the row's menu does.
+    inline void set_cell_context_menu(Callback<std::vector<MenuItem>(std::size_t row, std::size_t column)> menu)
+    {
+        cell_menu_ = std::move(menu);
+    }
+    /// Sets the context menu of a column header, asked for on a right-click on it or on Shift+F10
+    /// or the Menu key while the keyboard is on it. An empty list falls back to the table's menu.
+    inline void set_header_context_menu(Callback<std::vector<MenuItem>(std::size_t column)> menu)
+    {
+        header_menu_ = std::move(menu);
+    }
+    /// Sets the context menu of a group header row, by its group. An empty list falls back to the
+    /// table's menu.
+    inline void set_group_header_context_menu(Callback<std::vector<MenuItem>(std::size_t group)> menu)
+    {
+        group_header_menu_ = std::move(menu);
+    }
+    /// Sets the table's own context menu: what a request anywhere else opens, such as the empty
+    /// space below the rows, and what an empty cell, row or header menu falls back to.
+    inline void set_table_context_menu(Callback<std::vector<MenuItem>()> menu)
+    {
+        table_menu_ = std::move(menu);
+    }
+    /// Opens the menu of the cell, row, group header or column header the request is on, else the
+    /// table's, when no on_context_requested() handler inside took it. Nothing opens while a cell
+    /// is being edited.
     bool raise_context_requested(std::optional<Point> position) override;
 
     // ---- cell templates ----
@@ -844,9 +876,15 @@ private:
                       std::vector<std::size_t>              selected,
                       const CollectionChange*               change = nullptr);
 
-    Callback<std::vector<MenuItem>(std::size_t)> item_context_menu_;
-    std::unique_ptr<MenuFlyoutControl>           item_menu_; // made on the first row menu
-    friend class TableViewRow; // defined in TableView.cpp; reads the column geometry and selection
+    Callback<std::vector<MenuItem>(std::size_t)>              item_context_menu_;
+    Callback<std::vector<MenuItem>(std::size_t, std::size_t)> cell_menu_;
+    Callback<std::vector<MenuItem>(std::size_t)>              header_menu_;
+    Callback<std::vector<MenuItem>(std::size_t)>              group_header_menu_;
+    Callback<std::vector<MenuItem>()>                         table_menu_;
+    // The menu of the cell or group header at view position `place`, moving the keyboard there.
+    [[nodiscard]] std::vector<MenuItem> body_menu(std::size_t place, std::size_t column);
+    std::unique_ptr<MenuFlyoutControl>  item_menu_; // made on the first row menu
+    friend class TableViewRow;                      // defined in TableView.cpp; reads the column geometry and selection
     template <typename T>
     friend struct TableView; // the spec's build() calls replace_rows()
     friend class TableViewCellAutomation;
@@ -1252,6 +1290,8 @@ struct TableColumn
     std::function<std::weak_ordering(const T&, const T&)> compare{};
     /// Whether this column is never edited, even in a table with `.read_only = false`.
     bool read_only = false;
+    /// Whether the column shows. TableViewControl::set_column_visible() hides and shows it later.
+    bool visible = true;
     /// The cell's content for an item, for example
     /// `[](Task& t) -> ui::Spec { return ui::CheckBox{.checked = t.done}; }`, stretched over the
     /// cell between its 12 DIP side padding (the whole cell under the era themes). Built for the
@@ -1266,6 +1306,12 @@ struct TableColumn
     /// The tip shown while the pointer rests on the item's cell in this column, for example the
     /// full text of a trimmed cell. Empty for none.
     std::function<std::string(const T&)> tool_tip{};
+    /// The context menu of the item's cell in this column. The table's `.cell_context_menu` is
+    /// asked first, and an empty list falls back to the row's `.item_context_menu`.
+    std::function<std::vector<MenuItem>(const T&)> context_menu{};
+    /// The context menu of this column's header. The table's `.header_context_menu` is asked
+    /// first, and an empty list falls back to the table's `.table_context_menu`.
+    std::function<std::vector<MenuItem>()> header_context_menu{};
 };
 
 /// A virtualized table: one row per item, one cell per column. Builds a ui::TableViewControl.
@@ -1456,11 +1502,24 @@ struct TableView
     /// count. Needs `.group_by`.
     Callback<Spec(const std::string& key)> group_header_template{};
     /// The context menu of an item: a callable taking the item and returning the menu's entries.
-    /// Called on a right-click on its row, or on Shift+F10 or the Menu key while it is current.
-    /// The row is selected first. An empty list opens no menu. An item of a ui::ObservableVector
-    /// stays where it is while it is in the collection, so an entry's `on_click` may keep a
-    /// reference to it. Any other item is valid during the call only, so capture it by value.
+    /// Called on a right-click on its row, or on Shift+F10 or the Menu key while it is current,
+    /// when the cell's menu is empty. The request moves the keyboard to the row and selects it
+    /// when it isn't selected yet, so a row inside a multiple selection keeps the selection. An
+    /// empty list falls back to `.table_context_menu`. An item of a
+    /// ui::ObservableVector stays where it is while it is in the collection, so an entry's
+    /// `on_click` may keep a reference to it. Any other item is valid during the call only, so
+    /// capture it by value.
     Callback<std::vector<MenuItem>(const std::type_identity_t<T>&)> item_context_menu{};
+    /// The context menu of a cell, by its item and column, asked before the column's
+    /// `context_menu` and the row's menu. An empty list falls back to them.
+    Callback<std::vector<MenuItem>(const std::type_identity_t<T>&, std::size_t column)> cell_context_menu{};
+    /// The context menu of a column header, asked before the column's `header_context_menu`.
+    Callback<std::vector<MenuItem>(std::size_t column)> header_context_menu{};
+    /// The context menu of a group header, by its key. Needs `.group_by`.
+    Callback<std::vector<MenuItem>(const std::string& key)> group_header_context_menu{};
+    /// The table's own menu: what a request on the empty space below the rows opens, and what an
+    /// empty cell, row, group header or column header menu falls back to.
+    Callback<std::vector<MenuItem>()> table_context_menu{};
 
     /// Consumes the spec and returns the built ui::TableViewControl; the caller owns it.
     [[nodiscard]] std::unique_ptr<Element> build() &&
@@ -1483,6 +1542,10 @@ struct TableView
         bool                                                               any_editor   = false;
         std::vector<std::function<std::string(const T&)>>                  tips;
         bool                                                               any_tip = false;
+        std::vector<std::function<std::vector<MenuItem>(const T&)>>        cell_menus;
+        bool                                                               any_cell_menu = false;
+        std::vector<std::function<std::vector<MenuItem>()>>                header_menus;
+        bool                                                               any_header_menu = false;
         for (TableColumn<T>& column : columns)
         {
             headers.push_back(
@@ -1495,7 +1558,8 @@ struct TableView
                                 .sort_cycle      = column.sort_cycle,
                                 .frozen          = column.frozen,
                                 .frozen_trailing = column.frozen_trailing,
-                                .read_only       = column.read_only});
+                                .read_only       = column.read_only,
+                                .visible         = column.visible});
             cells.push_back(std::move(column.text));
             custom_order = custom_order || static_cast<bool>(column.compare);
             compares.push_back(std::move(column.compare));
@@ -1505,11 +1569,58 @@ struct TableView
             editors.push_back(std::move(column.editing_cell));
             any_tip = any_tip || static_cast<bool>(column.tool_tip);
             tips.push_back(std::move(column.tool_tip));
+            any_cell_menu = any_cell_menu || static_cast<bool>(column.context_menu);
+            cell_menus.push_back(std::move(column.context_menu));
+            any_header_menu = any_header_menu || static_cast<bool>(column.header_context_menu);
+            header_menus.push_back(std::move(column.header_context_menu));
         }
         node->set_columns(std::move(headers));
         if (item_context_menu)
         {
             node->set_item_context_menu(detail::indexed_function<T>(model.state, std::move(item_context_menu)));
+        }
+        if (cell_context_menu || any_cell_menu)
+        {
+            // The table's cell menu, then the column's.
+            node->set_cell_context_menu(
+                [state = model.state,
+                 table = std::move(cell_context_menu),
+                 cell_menus = std::move(cell_menus)](std::size_t row, std::size_t column) mutable -> std::vector<MenuItem>
+                {
+                    if (row >= state->size())
+                    {
+                        return {};
+                    }
+                    std::vector<MenuItem> entries = table ? table(state->at(row), column) : std::vector<MenuItem>{};
+                    if (entries.empty() && column < cell_menus.size() && cell_menus[column])
+                    {
+                        entries = cell_menus[column](state->at(row));
+                    }
+                    return entries;
+                });
+        }
+        if (header_context_menu || any_header_menu)
+        {
+            node->set_header_context_menu(
+                [table        = std::move(header_context_menu),
+                 header_menus = std::move(header_menus)](std::size_t column) mutable -> std::vector<MenuItem>
+                {
+                    std::vector<MenuItem> entries = table ? table(column) : std::vector<MenuItem>{};
+                    if (entries.empty() && column < header_menus.size() && header_menus[column])
+                    {
+                        entries = header_menus[column]();
+                    }
+                    return entries;
+                });
+        }
+        if (group_header_context_menu)
+        {
+            node->set_group_header_context_menu([raw, menu = std::move(group_header_context_menu)](std::size_t group) mutable
+                                                { return menu(raw->group_key(group)); });
+        }
+        if (table_context_menu)
+        {
+            node->set_table_context_menu(std::move(table_context_menu));
         }
         if (group_header_template)
         {

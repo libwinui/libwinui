@@ -126,7 +126,8 @@ ui::TableView{
     .vertical_alignment, .visible, .tool_tip, .enabled, .accessibility, .on_selection_changed,
     .on_sorting, .on_sorted, .on_column_resized, .on_beginning_edit, .on_cell_edited,
     .on_pointer_entered, .on_pointer_exited, .on_got_focus, .on_lost_focus, .on_key_down,
-    .on_wheel, .control, .empty_content, .group_header_template, .item_context_menu
+    .on_wheel, .control, .empty_content, .group_header_template, .item_context_menu,
+    .cell_context_menu, .header_context_menu, .group_header_context_menu, .table_context_menu
 }
 ```
 
@@ -166,7 +167,11 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-control"></span>`control` | `ui::ControlOut<std::type_identity_t<ui::TableView>>` |  | Out: the handle that receives the built control. Its type uses std::type_identity_t, so passing a handle does not take part in deducing the type argument. |
 | <span id="uitableview-empty_content"></span>`empty_content` | `ui::Spec` |  | Shown, centered in the body, while there are no rows. |
 | <span id="uitableview-group_header_template"></span>`group_header_template` | `ui::Callback<ui::Spec(const std::string& key)>` |  | A group header's content from its key, shown after the chevron in place of the key and the count. Needs [`.group_by`](#uitableview-group_by). |
-| <span id="uitableview-item_context_menu"></span>`item_context_menu` | `ui::Callback<std::vector<ui::MenuItem>(const std::type_identity_t<T>&)>` |  | The context menu of an item: a callable taking the item and returning the menu's entries. Called on a right-click on its row, or on Shift+F10 or the Menu key while it is current. The row is selected first. An empty list opens no menu. An item of a [ui::ObservableVector](../core/observable-vector.md) stays where it is while it is in the collection, so an entry's `on_click` may keep a reference to it. Any other item is valid during the call only, so capture it by value. |
+| <span id="uitableview-item_context_menu"></span>`item_context_menu` | `ui::Callback<std::vector<ui::MenuItem>(const std::type_identity_t<T>&)>` |  | The context menu of an item: a callable taking the item and returning the menu's entries. Called on a right-click on its row, or on Shift+F10 or the Menu key while it is current, when the cell's menu is empty. The request moves the keyboard to the row and selects it when it isn't selected yet, so a row inside a multiple selection keeps the selection. An empty list falls back to [`.table_context_menu`](#uitableview-table_context_menu). An item of a [ui::ObservableVector](../core/observable-vector.md) stays where it is while it is in the collection, so an entry's `on_click` may keep a reference to it. Any other item is valid during the call only, so capture it by value. |
+| <span id="uitableview-cell_context_menu"></span>`cell_context_menu` | `ui::Callback<std::vector<ui::MenuItem>(const std::type_identity_t<T>&, std::size_t column)>` |  | The context menu of a cell, by its item and column, asked before the column's `context_menu` and the row's menu. An empty list falls back to them. |
+| <span id="uitableview-header_context_menu"></span>`header_context_menu` | `ui::Callback<std::vector<ui::MenuItem>(std::size_t column)>` |  | The context menu of a column header, asked before the column's [`header_context_menu`](#uitableview-header_context_menu). |
+| <span id="uitableview-group_header_context_menu"></span>`group_header_context_menu` | `ui::Callback<std::vector<ui::MenuItem>(const std::string& key)>` |  | The context menu of a group header, by its key. Needs [`.group_by`](#uitableview-group_by). |
+| <span id="uitableview-table_context_menu"></span>`table_context_menu` | `ui::Callback<std::vector<ui::MenuItem>()>` |  | The table's own menu: what a request on the empty space below the rows opens, and what an empty cell, row, group header or column header menu falls back to. |
 
 Plus the common fields `style`, `margin`, `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `horizontal_alignment`, `vertical_alignment`, `visible`, `tool_tip`, `enabled`, `accessibility` every spec carries ([conventions](../conventions.md#common-fields-on-every-spec)).
 
@@ -388,6 +393,14 @@ void set_column_width(std::size_t column, TableViewColumnWidth width)
 ```
 
 Sets one column's width. A user resize does this, then raises [on_column_resized()](#on_column_resized).
+
+### set_column_visible
+
+```cpp
+void set_column_visible(std::size_t column, bool visible)
+```
+
+Shows or hides one column ([TableViewColumn::visible](#struct-tableviewcolumn)). Keeps the sort and the widths.
 
 ### set_column_frozen
 
@@ -627,7 +640,39 @@ Called with [selected_row()](#selected_row) whenever the selection changes: by c
 void set_item_context_menu(Callback<std::vector<MenuItem>(std::size_t row)> menu)
 ```
 
-Sets the context menu of row `row`, an index into [rows()](#rows). It is asked for on a right-click on the row, or on Shift+F10 or the Menu key while the row is the current one. The row is selected first, unless it already is or the selection mode is None. An empty list opens no menu. Replaces any previous one.
+Sets the context menu of row `row`, an index into [rows()](#rows). It is asked for on a right-click on the row, or on Shift+F10 or the Menu key while the row is the current one, when the cell's menu ([set_cell_context_menu()](#set_cell_context_menu)) is empty. The request moves the keyboard to the row and selects it when it isn't selected yet, so a row inside a multiple selection keeps the selection. An empty list falls back to the table's menu. Replaces any previous one.
+
+### set_cell_context_menu
+
+```cpp
+void set_cell_context_menu(Callback<std::vector<MenuItem>(std::size_t row, std::size_t column)> menu)
+```
+
+Sets the context menu of a body cell, by its row (an index into [rows()](#rows)) and column. It is asked first, on a right-click on the cell or on Shift+F10 or the Menu key while the keyboard is on it, and an empty list falls back to the row's menu. The request selects the row as the row's menu does.
+
+### set_header_context_menu
+
+```cpp
+void set_header_context_menu(Callback<std::vector<MenuItem>(std::size_t column)> menu)
+```
+
+Sets the context menu of a column header, asked for on a right-click on it or on Shift+F10 or the Menu key while the keyboard is on it. An empty list falls back to the table's menu.
+
+### set_group_header_context_menu
+
+```cpp
+void set_group_header_context_menu(Callback<std::vector<MenuItem>(std::size_t group)> menu)
+```
+
+Sets the context menu of a group header row, by its group. An empty list falls back to the table's menu.
+
+### set_table_context_menu
+
+```cpp
+void set_table_context_menu(Callback<std::vector<MenuItem>()> menu)
+```
+
+Sets the table's own context menu: what a request anywhere else opens, such as the empty space below the rows, and what an empty cell, row or header menu falls back to.
 
 ### raise_context_requested
 
@@ -635,7 +680,7 @@ Sets the context menu of row `row`, an index into [rows()](#rows). It is asked f
 bool raise_context_requested(std::optional<Point> position) override
 ```
 
-Opens the row's context menu ([set_item_context_menu()](#set_item_context_menu)) when no [on_context_requested()](../tree/element.md#on_context_requested) handler inside the row took the request.
+Opens the menu of the cell, row, group header or column header the request is on, else the table's, when no [on_context_requested()](../tree/element.md#on_context_requested) handler inside took it. Nothing opens while a cell is being edited.
 
 ### set_cell_factory
 
@@ -1354,6 +1399,7 @@ One column of a [TableView](#uitableview): its header, its width and how the use
 | `frozen` | `bool` | `false` | Whether the column stays put while the others scroll sideways. Only a leading run of frozen columns is pinned. A frozen column after an unfrozen one scrolls. |
 | `frozen_trailing` | `bool` | `false` | Whether the column stays put against the right edge while the others scroll sideways. Only a trailing run of such columns is pinned, and [`frozen`](#struct-tableviewcolumn) wins on a column that sets both. |
 | `read_only` | `bool` | `false` | Whether the column's cells are never edited, even in a table that allows editing (TableViewControl::set_read_only(false)). A read-only column can still be the current one. |
+| `visible` | `bool` | `true` | Whether the column shows. A hidden one takes no room and the keyboard skips it. |
 
 ## struct TableColumn
 
@@ -1379,9 +1425,12 @@ The callables are std::function because columns are written as a braced list, wh
 | `sort_cycle` | `TableViewSortCycle` | `TableViewSortCycle::AscendingDescending` | The directions repeated header clicks step through. |
 | `compare` | `std::function<std::weak_ordering(const T&, const T&)>` |  | How two items order for this column, for example `[](const T& a, const T& b) { return a.size <=> b.size; }`. Left out, the cell text is compared, as numbers when both cells are numbers. |
 | `read_only` | `bool` | `false` | Whether this column is never edited, even in a table with [`.read_only = false`](#struct-tablecolumn). |
+| `visible` | `bool` | `true` | Whether the column shows. [TableViewControl::set_column_visible()](#set_column_visible) hides and shows it later. |
 | `cell` | `std::function<Spec(T&)>` |  | The cell's content for an item, for example `[](Task& t) -> ui::Spec { return ui::CheckBox{.checked = t.done}; }`, stretched over the cell between its 12 DIP side padding (the whole cell under the era themes). Built for the rows in view only, and again when the collection changes. [`text`](#struct-tablecolumn) still sorts the column and names the cell. |
 | `editing_cell` | `std::function<Spec(T&)>` |  | The editor for an item, shown over the cell while it is edited. It works on a copy of the item. A commit copies it back after `.on_cell_edited` accepts it, and a cancel drops it, so the item must be copyable. Without an editor, a text column edits in a [TextBox](text-box.md#uitextbox) and a column with a [`cell`](#struct-tablecolumn) template cannot be edited. |
 | `tool_tip` | `std::function<std::string(const T&)>` |  | The tip shown while the pointer rests on the item's cell in this column, for example the full text of a trimmed cell. Empty for none. |
+| `context_menu` | `std::function<std::vector<MenuItem>(const T&)>` |  | The context menu of the item's cell in this column. The table's `.cell_context_menu` is asked first, and an empty list falls back to the row's `.item_context_menu`. |
+| `header_context_menu` | `std::function<std::vector<MenuItem>()>` |  | The context menu of this column's header. The table's [`.header_context_menu`](#struct-tablecolumn) is asked first, and an empty list falls back to the table's `.table_context_menu`. |
 
 ## Enumerations
 
