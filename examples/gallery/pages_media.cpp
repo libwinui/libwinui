@@ -1095,7 +1095,8 @@ ui::Spec ink_canvas_page(Context&)
                             },
                             ui::Border{.background = ui::colors::White,
                                        .height     = 280.0f,
-                                       .content    = ui::InkCanvas{.control = canvas}},
+                                       .content    = ui::InkCanvas{.input_device_types = ui::PointerDeviceTypes::Pen | ui::PointerDeviceTypes::Mouse | ui::PointerDeviceTypes::Touch,
+                                                                   .control            = canvas}},
                         }}
 
                         // The Pencil check box:
@@ -1149,8 +1150,9 @@ ui::Spec ink_canvas_page(Context&)
                                     .on_active_tool_changed  = [&s](ui::InkToolbarTool tool) { s.tool = ink_tool_index(tool); },
                                     .control                 = s.toolbar,
                                 },
-                                ink_paper(ui::InkCanvas{.accessibility = {.name = "Toolbar drawing canvas"},
-                                                        .control       = s.toolbar_canvas}),
+                                ink_paper(ui::InkCanvas{.input_device_types = ui::PointerDeviceTypes::Pen | ui::PointerDeviceTypes::Mouse | ui::PointerDeviceTypes::Touch,
+                                                        .accessibility      = {.name = "Toolbar drawing canvas"},
+                                                        .control            = s.toolbar_canvas}),
                             },
                     }},
                 }),
@@ -1241,7 +1243,8 @@ ui::Spec ink_canvas_page(Context&)
                         ui::Control<ui::InkCanvas> canvas;
                         std::vector<ui::InkStroke> saved;
 
-                        ui::InkCanvas{.on_strokes_changed = [&] { count = canvas->strokes().size(); },
+                        ui::InkCanvas{.input_device_types = ui::PointerDeviceTypes::Pen | ui::PointerDeviceTypes::Mouse | ui::PointerDeviceTypes::Touch,
+                                      .on_strokes_changed = [&] { count = canvas->strokes().size(); },
                                       .control            = canvas}
 
                         // Save: the strokes are plain values.
@@ -1300,6 +1303,7 @@ ui::Spec ink_canvas_page(Context&)
                             },
                     },
                     .controls = {ink_paper(ui::InkCanvas{
+                        .input_device_types = ui::PointerDeviceTypes::Pen | ui::PointerDeviceTypes::Mouse | ui::PointerDeviceTypes::Touch,
                         .accessibility      = {.name = "Strokes drawing canvas"},
                         .on_strokes_changed = [&s] { s.count = s.strokes_canvas->strokes().size(); },
                         .control            = s.strokes_canvas,
