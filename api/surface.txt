@@ -9344,6 +9344,7 @@ struct ui::Strings  [core/Strings.hpp]
     PersonPictureText person_picture {}
     FilePickerText file_picker {}
     DateTimeText date_time {}
+    TableViewText table_view {}
 
 struct ui::Strings::ColorPickerText  [core/Strings.hpp]
     std::string red = "Red"
@@ -9473,6 +9474,9 @@ struct ui::Strings::StandardCommandsText  [core/Strings.hpp]
     CommandText backward {"Backward", "Go to the previous item"}
     CommandText undo {"Undo", "Reverse the most recent action"}
     CommandText redo {"Redo", "Repeat the most recently undone action"}
+
+struct ui::Strings::TableViewText  [core/Strings.hpp]
+    std::string move_column_help = "Ctrl+Shift+Left or Right to move the column"
 
 struct ui::Strings::TabsText  [core/Strings.hpp]
     std::string close_tab = "Close tab"
@@ -9763,6 +9767,7 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     Binding<SelectionMode> selection_mode {SelectionMode::Single}
     Binding<bool> can_user_sort_columns {true}
     Binding<bool> can_user_resize_columns {true}
+    Binding<bool> can_user_reorder_columns {false}
     Binding<TableViewGridLinesVisibility> grid_lines_visibility {TableViewGridLinesVisibility::All}
     Binding<bool> alternating_rows {false}
     Binding<bool> read_only {true}
@@ -9789,6 +9794,7 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     Callback<Decision(const TableViewSortingArgs&)> on_sorting {}
     Callback<void(const TableViewSortedArgs&)> on_sorted {}
     Callback<void(const TableViewColumnResizedArgs&)> on_column_resized {}
+    Callback<void(const TableViewColumnReorderedArgs&)> on_column_reordered {}
     Callback<Decision(const TableViewBeginningEditArgs<std::type_identity_t<T>>&)> on_beginning_edit {}
     Callback<Decision(const TableViewCellEditedArgs<std::type_identity_t<T>>&)> on_cell_edited {}
     Action on_pointer_entered {}
@@ -9838,6 +9844,11 @@ struct ui::TableViewColumn  [ui/collections/TableView.hpp]
     bool read_only = false
     bool visible = true
 
+struct ui::TableViewColumnReorderedArgs  [ui/collections/TableView.hpp]
+    std::size_t column = 0
+    std::size_t old_index = 0
+    std::size_t new_index = 0
+
 struct ui::TableViewColumnResizedArgs  [ui/collections/TableView.hpp]
     std::size_t column = 0
     float width = 0.0f
@@ -9870,6 +9881,12 @@ class ui::TableViewControl : ui::Element, ui::SelectionProvider, ui::GridProvide
     bool can_user_resize_columns() const
     void set_can_user_resize_columns(bool can)
     void on_column_resized(Callback<void(const TableViewColumnResizedArgs&)> handler)
+    const std::vector<std::size_t>& column_order() const
+    std::size_t column_display_index(std::size_t column) const
+    bool move_column(std::size_t column, std::size_t display_index)
+    bool can_user_reorder_columns() const
+    void set_can_user_reorder_columns(bool can)
+    void on_column_reordered(Callback<void(const TableViewColumnReorderedArgs&)> handler)
     float horizontal_offset() const
     void set_horizontal_offset(float offset)
     bool can_user_sort_columns() const

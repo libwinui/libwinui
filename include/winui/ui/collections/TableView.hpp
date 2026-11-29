@@ -87,6 +87,14 @@ LIBWINUI_EXPORT struct TableViewColumnResizedArgs
     float       width  = 0.0f; ///< Its new width, DIPs.
 };
 
+/// What `on_column_reordered` gets after the user moves a column.
+LIBWINUI_EXPORT struct TableViewColumnReorderedArgs
+{
+    std::size_t column    = 0; ///< The moved column, an index into the columns as they were given.
+    std::size_t old_index = 0; ///< Where it was shown before, an index into the column order.
+    std::size_t new_index = 0; ///< Where it is shown now.
+};
+
 /// A TableViewControl's `on_beginning_edit`: the cell an editor is about to open on.
 LIBWINUI_EXPORT struct TableViewCellArgs
 {
@@ -210,7 +218,9 @@ struct TableView;
 /// reorders the table's own view of the rows, never rows(), and the selection stays on the same
 /// rows. Dragging a header's trailing divider resizes the column between its min and max width,
 /// Escape cancels the drag, and a double-click on the divider fits the column to its header and
-/// the cells in view.
+/// the cells in view. With set_can_user_reorder_columns(), dragging a header moves its column:
+/// the header follows the pointer and the headers it passes slide aside, the column lands where
+/// the release leaves it, and Escape puts it back.
 ///
 /// A cell shows its text in rows() unless set_cell_factory() builds an Element for it, such as a
 /// check box, a progress bar or an icon beside a caption. Those are built only for the rows in
@@ -238,9 +248,10 @@ struct TableView;
 /// mode, and Ctrl moves without selecting there. Row indices everywhere in this API
 /// (selected_row(), selected_rows(), on_selection_changed(), on_cell_edited()) are indices into
 /// rows(), whatever the sort or grouping. Up from the first row moves onto the column headers
-/// that sort or resize, and a click on one puts the keyboard there. Left and Right move between
-/// them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow
-/// and widen the column by 8 DIP (32 with Shift), and Down goes back to the rows.
+/// that sort, resize or move, and a click on one puts the keyboard there. Left and Right move
+/// between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the
+/// column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and
+/// Down goes back to the rows.
 ///
 /// Example:
 /// @code
@@ -369,6 +380,36 @@ public:
     inline void on_column_resized(Callback<void(const TableViewColumnResizedArgs&)> handler)
     {
         on_column_resized_ = std::move(handler);
+    }
+
+    /// The columns in the order they are shown, left to right, as indices into columns(). The
+    /// order of columns() until a column moves, and again after set_columns(). Every other column
+    /// index in this API is an index into columns(), wherever that column is shown.
+    [[nodiscard]] inline const std::vector<std::size_t>& column_order() const
+    {
+        return column_order_;
+    }
+    /// Where `column` is shown: its index in column_order(). Past the last column, the column count.
+    [[nodiscard]] std::size_t column_display_index(std::size_t column) const;
+    /// Shows `column` at `display_index` in column_order(), clamped to the columns. The others keep
+    /// their order, and the sort, the widths and the selection stay. Only a leading run of frozen
+    /// columns is pinned, so a frozen column moved past an unfrozen one scrolls. Returns true when
+    /// the column moved. Does not raise on_column_reordered().
+    bool move_column(std::size_t column, std::size_t display_index);
+    /// The table-wide switch for moving columns by dragging their headers, or by Ctrl+Shift+Left
+    /// and Right on a header the keyboard is on; off by default. A column moves only among the
+    /// shown columns of its own band: the frozen leading run, the scrolling columns or the frozen
+    /// trailing run.
+    [[nodiscard]] inline bool can_user_reorder_columns() const
+    {
+        return can_user_reorder_columns_;
+    }
+    void set_can_user_reorder_columns(bool can); ///< See can_user_reorder_columns().
+    /// Called with the column and its old and new place in column_order() after the user moved it
+    /// by a header drag or by Ctrl+Shift+Left and Right.
+    inline void on_column_reordered(Callback<void(const TableViewColumnReorderedArgs&)> handler)
+    {
+        on_column_reordered_ = std::move(handler);
     }
 
     /// How far the columns are scrolled sideways, DIPs. 0 is the leading edge.
@@ -1126,6 +1167,70 @@ private:
     TableViewColumnWidth resize_authored_ = 0.0f;
     std::vector<float>   resize_holds_;
 
+    // Column order and moves: the columns by display position, and a header drag that moves its
+    // column. A drag starts once the pointer has gone a few DIPs from the press. `others` are the
+    // other shown columns in display order; slot k is just before others[k], and the column may
+    // land on the slots from `min_slot` to `max_slot`, `own_slot` being where it is.
+    std::vector<std::size_t> column_order_;
+    bool                     can_user_reorder_columns_ = false;
+    struct ColumnDrag
+    {
+        std::size_t              column    = detail::NoIndex;
+        float                    press_x   = 0.0f;
+        float                    pointer_x = 0.0f;
+        bool                     dragging  = false;
+        std::vector<std::size_t> others{};
+        std::size_t              own_slot = 0;
+        std::size_t              min_slot = 0;
+        std::size_t              max_slot = 0;
+    };
+    ColumnDrag drag_{};
+    // How far each column's header is drawn from its place while a drag passes it, easing from
+    // `from` to `to` over `elapsed`.
+    struct HeaderSlide
+    {
+        float  from    = 0.0f;
+        float  to      = 0.0f;
+        double elapsed = 1.0;
+    };
+    mutable std::vector<HeaderSlide> slides_;
+    struct ReorderSlots
+    {
+        std::vector<std::size_t> others{};
+        std::size_t              own = 0;
+        std::size_t              min = 0;
+        std::size_t              max = 0;
+        [[nodiscard]] bool       movable() const
+        {
+            return min < max;
+        }
+    };
+    // Where the user may move `column`: one slot either way, or as far as its band reaches.
+    [[nodiscard]] ReorderSlots reorder_slots(std::size_t column, bool full_range) const;
+    // The display index `column` takes when it moves to `slot`.
+    [[nodiscard]] std::size_t slot_target(std::size_t column, const ReorderSlots& slots, std::size_t slot) const;
+    // A user move of `column` to `slot`: moves it and raises on_column_reordered().
+    bool reorder_to_slot(std::size_t column, std::size_t slot);
+    // Whether moving `column` to display index `to` keeps every pinned column in its band.
+    [[nodiscard]] bool move_keeps_bands(std::size_t column, std::size_t to) const;
+    // Each column's band under `order`: 0 scrolls, 1 the leading frozen run, 2 the trailing one.
+    [[nodiscard]] std::vector<unsigned char> pin_bands(const std::vector<std::size_t>& order) const;
+    // The slot under the drag's pointer.
+    [[nodiscard]] std::size_t drag_slot() const;
+    // Where the dragged header is drawn: its left edge, window coordinates.
+    [[nodiscard]] float drag_left() const;
+    // Points the other headers' slides at where the drag's slot puts them.
+    void                update_slides(bool instant);
+    void                cancel_column_drag();
+    [[nodiscard]] float header_shift(std::size_t column) const;
+    // The column shown at display position `position`, or detail::NoIndex.
+    [[nodiscard]] inline std::size_t column_at_display(std::size_t position) const
+    {
+        return position < column_order_.size() ? column_order_[position] : detail::NoIndex;
+    }
+    // The first shown column, left to right; it takes the tree and group indents.
+    [[nodiscard]] std::size_t lead_column() const;
+
 
     std::unique_ptr<VirtualListControl> list_;         // internal body viewport; never exposed
     bool                     opened_by_press_ = false; // cell_pressed() opened the editor for the press being delivered
@@ -1137,11 +1242,12 @@ private:
     // The header strip's automation node, built the first time a client asks for it.
     mutable std::unique_ptr<TableViewHeaderAutomation> header_automation_;
 
-    Callback<void(std::optional<std::size_t>)>        on_selection_changed_;
-    Callback<void(const TableViewColumnResizedArgs&)> on_column_resized_;
-    Callback<Decision(const TableViewSortingArgs&)>   on_sorting_;
-    CellToolTip                                       cell_tool_tip_;
-    Callback<void(const TableViewSortedArgs&)>        on_sorted_;
+    Callback<void(std::optional<std::size_t>)>          on_selection_changed_;
+    Callback<void(const TableViewColumnResizedArgs&)>   on_column_resized_;
+    Callback<void(const TableViewColumnReorderedArgs&)> on_column_reordered_;
+    Callback<Decision(const TableViewSortingArgs&)>     on_sorting_;
+    CellToolTip                                         cell_tool_tip_;
+    Callback<void(const TableViewSortedArgs&)>          on_sorted_;
 
 protected:
     void enabled_changed() override;
@@ -1419,6 +1525,10 @@ struct TableView
     Binding<bool> can_user_sort_columns{true};
     /// Whether header dividers can be dragged. Columns opt out with `can_resize`.
     Binding<bool> can_user_resize_columns{true};
+    /// Whether dragging a header, or Ctrl+Shift+Left and Right on it, moves its column. Off by
+    /// default. A frozen column moves only among the frozen ones. Column indices everywhere else
+    /// stay those of `.columns`.
+    Binding<bool> can_user_reorder_columns{false};
     /// Which grid lines show: All (the default), Horizontal, Vertical or None.
     Binding<TableViewGridLinesVisibility> grid_lines_visibility{TableViewGridLinesVisibility::All};
     /// Whether rows are banded: every second row takes `alternating_row_background`.
@@ -1472,6 +1582,9 @@ struct TableView
     Callback<void(const TableViewSortedArgs&)> on_sorted{};
     /// Called with the column and its new width in DIPs on every step of a user resize.
     Callback<void(const TableViewColumnResizedArgs&)> on_column_resized{};
+    /// Called with the column, an index into `.columns`, and its old and new place among the
+    /// shown order after the user moved it.
+    Callback<void(const TableViewColumnReorderedArgs&)> on_column_reordered{};
     /// Called with the item and the column before an editor opens. Return ui::Cancel to keep it
     /// closed.
     Callback<Decision(const TableViewBeginningEditArgs<std::type_identity_t<T>>&)> on_beginning_edit{};
@@ -1759,6 +1872,7 @@ struct TableView
         }
         apply(can_user_sort_columns, *node, [raw](const bool& value) { raw->set_can_user_sort_columns(value); });
         apply(can_user_resize_columns, *node, [raw](const bool& value) { raw->set_can_user_resize_columns(value); });
+        apply(can_user_reorder_columns, *node, [raw](const bool& value) { raw->set_can_user_reorder_columns(value); });
         apply(grid_lines_visibility,
               *node,
               [raw](const TableViewGridLinesVisibility& value) { raw->set_grid_lines_visibility(value); });
@@ -1886,6 +2000,10 @@ struct TableView
         if (on_column_resized)
         {
             node->on_column_resized(std::move(on_column_resized));
+        }
+        if (on_column_reordered)
+        {
+            node->on_column_reordered(std::move(on_column_reordered));
         }
 
         apply_common(*this, *node);

@@ -40,6 +40,7 @@ ui::set_strings(std::move(german));
 | `person_picture` | `PersonPictureText` |  | [PersonPicture](../controls/person-picture.md#uipersonpicture). |
 | `file_picker` | `FilePickerText` |  | The file dialogs. |
 | `date_time` | `DateTimeText` |  | The date and time controls. |
+| `table_view` | `TableViewText` |  | [TableView](../controls/table-view.md#uitableview). |
 
 ## struct CommandText
 
@@ -275,3 +276,11 @@ The file dialogs.
 | Field | Type | Default | |
 | --- | --- | --- | --- |
 | `all_files` | `std::string` | `"All Files"` | The file type entry that lists every type. |
+
+## struct TableViewText
+
+[TableView](../controls/table-view.md#uitableview).
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `move_column_help` | `std::string` | `"Ctrl+Shift+Left or Right to move the column"` | What a screen reader says about a column header the user can move with the keyboard. |
