@@ -269,6 +269,13 @@ LIBWINUI_EXPORT struct Strings
         std::string all_files = "All Files";
     };
 
+    /// TableView.
+    struct TableViewText
+    {
+        /// What a screen reader says about a column header the user can move with the keyboard.
+        std::string move_column_help = "Ctrl+Shift+Left or Right to move the column";
+    };
+
     StandardCommandsText commands{};         ///< The standard commands.
     KeysText             keys{};             ///< The key names in shortcut text.
     CommonText           common{};           ///< Wording several controls share.
@@ -284,6 +291,7 @@ LIBWINUI_EXPORT struct Strings
     PersonPictureText    person_picture{};   ///< PersonPicture.
     FilePickerText       file_picker{};      ///< The file dialogs.
     DateTimeText         date_time{};        ///< The date and time controls.
+    TableViewText        table_view{};       ///< TableView.
 };
 
 /// The text libwinui shows now: English until set_strings() replaces it. Process-wide; UI

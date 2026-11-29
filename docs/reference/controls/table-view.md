@@ -6,7 +6,7 @@ Header: `winui/ui/collections/TableView.hpp`. Spec: `winui/ui/collections/TableV
 
 A table: a header strip over virtualized rows, with sorting, resizable columns, frozen leading and trailing columns, four selection modes, cell templates, cell editing and collapsible groups.
 
-Only the rows in view are realized, so a grid of 100,000 rows costs what a screenful does. Columns are fixed, Auto or fraction-sized ([TableViewColumnWidth](#struct-tableviewcolumnwidth)). When they are wider than the viewport, the table scrolls sideways with Shift+wheel, a horizontal wheel, Left and Right, or the horizontal scroll bar. Leading and trailing frozen columns stay in place. A click on a header sorts by that column through its [TableViewSortCycle](#tableviewsortcycle) and draws a chevron. Sorting reorders the table's own view of the rows, never [rows()](#rows), and the selection stays on the same rows. Dragging a header's trailing divider resizes the column between its min and max width, Escape cancels the drag, and a double-click on the divider fits the column to its header and the cells in view.
+Only the rows in view are realized, so a grid of 100,000 rows costs what a screenful does. Columns are fixed, Auto or fraction-sized ([TableViewColumnWidth](#struct-tableviewcolumnwidth)). When they are wider than the viewport, the table scrolls sideways with Shift+wheel, a horizontal wheel, Left and Right, or the horizontal scroll bar. Leading and trailing frozen columns stay in place. A click on a header sorts by that column through its [TableViewSortCycle](#tableviewsortcycle) and draws a chevron. Sorting reorders the table's own view of the rows, never [rows()](#rows), and the selection stays on the same rows. Dragging a header's trailing divider resizes the column between its min and max width, Escape cancels the drag, and a double-click on the divider fits the column to its header and the cells in view. With [set_can_user_reorder_columns()](#set_can_user_reorder_columns), dragging a header moves its column: the header follows the pointer and the headers it passes slide aside, the column lands where the release leaves it, and Escape puts it back.
 
 A cell shows its text in [rows()](#rows) unless [set_cell_factory()](#set_cell_factory) builds an [Element](../tree/element.md) for it, such as a check box, a progress bar or an icon beside a caption. Those are built only for the rows in view and kept while their row stays in view or holds focus. They are children of the table, so they take pointer input and focus and screen readers see them. An Auto column measures them too, and the column still sorts by its text.
 
@@ -14,7 +14,7 @@ Editing is off until set_read_only(false). Then F2, or a double-click on a cell,
 
 [set_group_keys()](#set_group_keys) files the rows under collapsible group header rows, the groups in the order their keys first appear. A sort orders the rows within each group. A header row toggles on a click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a header row, and it stays put while the columns scroll sideways.
 
-The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort or resize, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), and Down goes back to the rows.
+The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort, resize or move, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and Down goes back to the rows.
 
 Example: 
 ```cpp
@@ -120,11 +120,12 @@ Every field, in the order a designated initializer names them:
 ui::TableView{
     .items, .key, .columns, .selected_row, .selected_indices, .row_height,
     .size_rows_to_content, .selection_mode, .can_user_sort_columns, .can_user_resize_columns,
-    .grid_lines_visibility, .alternating_rows, .read_only, .group_by, .grouping_enabled,
-    .sticky_group_headers, .live_shaping, .alternating_row_background, .style, .margin, .width,
-    .height, .min_width, .min_height, .max_width, .max_height, .horizontal_alignment,
-    .vertical_alignment, .visible, .tool_tip, .enabled, .accessibility, .on_selection_changed,
-    .on_sorting, .on_sorted, .on_column_resized, .on_beginning_edit, .on_cell_edited,
+    .can_user_reorder_columns, .grid_lines_visibility, .alternating_rows, .read_only,
+    .group_by, .grouping_enabled, .sticky_group_headers, .live_shaping,
+    .alternating_row_background, .style, .margin, .width, .height, .min_width, .min_height,
+    .max_width, .max_height, .horizontal_alignment, .vertical_alignment, .visible, .tool_tip,
+    .enabled, .accessibility, .on_selection_changed, .on_sorting, .on_sorted,
+    .on_column_resized, .on_column_reordered, .on_beginning_edit, .on_cell_edited,
     .on_pointer_entered, .on_pointer_exited, .on_got_focus, .on_lost_focus, .on_key_down,
     .on_wheel, .control, .empty_content, .group_header_template, .item_context_menu,
     .cell_context_menu, .header_context_menu, .group_header_context_menu, .table_context_menu
@@ -145,6 +146,7 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-selection_mode"></span>`selection_mode` | `ui::Binding<ui::SelectionMode>` | `{ui::SelectionMode::Single}` | None, Single (the default), Multiple or Extended. |
 | <span id="uitableview-can_user_sort_columns"></span>`can_user_sort_columns` | `ui::Binding<bool>` | `{true}` | Whether header clicks sort. Columns opt out with `can_sort`. |
 | <span id="uitableview-can_user_resize_columns"></span>`can_user_resize_columns` | `ui::Binding<bool>` | `{true}` | Whether header dividers can be dragged. Columns opt out with `can_resize`. |
+| <span id="uitableview-can_user_reorder_columns"></span>`can_user_reorder_columns` | `ui::Binding<bool>` | `{false}` | Whether dragging a header, or Ctrl+Shift+Left and Right on it, moves its column. Off by default. A frozen column moves only among the frozen ones. Column indices everywhere else stay those of [`.columns`](#uitableview-columns). |
 | <span id="uitableview-grid_lines_visibility"></span>`grid_lines_visibility` | `ui::Binding<ui::TableViewGridLinesVisibility>` | `{ui::TableViewGridLinesVisibility::All}` | Which grid lines show: All (the default), Horizontal, Vertical or None. |
 | <span id="uitableview-alternating_rows"></span>`alternating_rows` | `ui::Binding<bool>` | `{false}` | Whether rows are banded: every second row takes [`alternating_row_background`](#uitableview-alternating_row_background). |
 | <span id="uitableview-read_only"></span>`read_only` | `ui::Binding<bool>` | `{true}` | False turns editing on, by F2 or a double-click on a cell. Columns opt out with their own [`read_only`](#uitableview-read_only). Each commit reaches [`.on_cell_edited`](#uitableview-on_cell_edited). |
@@ -157,6 +159,7 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-on_sorting"></span>`on_sorting` | `ui::Callback<ui::Decision(const ui::TableViewSortingArgs&)>` |  | Called with the column and the direction a header click or key is about to sort it in. Return [ui::Cancel](../core/namespace-ui.md#cancel) to keep the current order. |
 | <span id="uitableview-on_sorted"></span>`on_sorted` | `ui::Callback<void(const ui::TableViewSortedArgs&)>` |  | Called with the column and its new direction after a sort change. The column is unset when the sort was cleared. |
 | <span id="uitableview-on_column_resized"></span>`on_column_resized` | `ui::Callback<void(const ui::TableViewColumnResizedArgs&)>` |  | Called with the column and its new width in DIPs on every step of a user resize. |
+| <span id="uitableview-on_column_reordered"></span>`on_column_reordered` | `ui::Callback<void(const ui::TableViewColumnReorderedArgs&)>` |  | Called with the column, an index into [`.columns`](#uitableview-columns), and its old and new place among the shown order after the user moved it. |
 | <span id="uitableview-on_beginning_edit"></span>`on_beginning_edit` | `ui::Callback<ui::Decision(const ui::TableViewBeginningEditArgs<std::type_identity_t<T>>&)>` |  | Called with the item and the column before an editor opens. Return [ui::Cancel](../core/namespace-ui.md#cancel) to keep it closed. |
 | <span id="uitableview-on_cell_edited"></span>`on_cell_edited` | `ui::Callback<ui::Decision(const ui::TableViewCellEditedArgs<std::type_identity_t<T>>&)>` |  | Called on a commit with the item, the column and the editor's text. Write the value into the item and return [ui::Proceed](../core/namespace-ui.md#proceed) or nothing. Return [ui::Cancel](../core/namespace-ui.md#cancel) to reject it and keep the editor open. For a column with an `editing_cell`, `item` is the edited copy and the text is its cell text, and proceeding copies it into the collection. A [`ui::Property`](../core/property.md) collection is written back after an accepted edit. An [ObservableVector](../core/observable-vector.md)'s item is written back with [ObservableVector::replace()](../core/observable-vector.md#replace), so everything else showing it hears of the edit; an item that can't be copied is changed in place, without a notification. Without a handler a text edit only changes the cell as shown, until the rows are read again. |
 | <span id="uitableview-on_pointer_entered"></span>`on_pointer_entered` | `ui::Action` |  | The pointer moved onto the control. |
@@ -190,7 +193,7 @@ Derives from `ui::Element`, `ui::SelectionProvider`, `ui::GridProvider`, `ui::Ta
 
 A table: a header strip over virtualized rows, with sorting, resizable columns, frozen leading and trailing columns, four selection modes, cell templates, cell editing and collapsible groups.
 
-Only the rows in view are realized, so a grid of 100,000 rows costs what a screenful does. Columns are fixed, Auto or fraction-sized ([TableViewColumnWidth](#struct-tableviewcolumnwidth)). When they are wider than the viewport, the table scrolls sideways with Shift+wheel, a horizontal wheel, Left and Right, or the horizontal scroll bar. Leading and trailing frozen columns stay in place. A click on a header sorts by that column through its [TableViewSortCycle](#tableviewsortcycle) and draws a chevron. Sorting reorders the table's own view of the rows, never [rows()](#rows), and the selection stays on the same rows. Dragging a header's trailing divider resizes the column between its min and max width, Escape cancels the drag, and a double-click on the divider fits the column to its header and the cells in view.
+Only the rows in view are realized, so a grid of 100,000 rows costs what a screenful does. Columns are fixed, Auto or fraction-sized ([TableViewColumnWidth](#struct-tableviewcolumnwidth)). When they are wider than the viewport, the table scrolls sideways with Shift+wheel, a horizontal wheel, Left and Right, or the horizontal scroll bar. Leading and trailing frozen columns stay in place. A click on a header sorts by that column through its [TableViewSortCycle](#tableviewsortcycle) and draws a chevron. Sorting reorders the table's own view of the rows, never [rows()](#rows), and the selection stays on the same rows. Dragging a header's trailing divider resizes the column between its min and max width, Escape cancels the drag, and a double-click on the divider fits the column to its header and the cells in view. With [set_can_user_reorder_columns()](#set_can_user_reorder_columns), dragging a header moves its column: the header follows the pointer and the headers it passes slide aside, the column lands where the release leaves it, and Escape puts it back.
 
 A cell shows its text in [rows()](#rows) unless [set_cell_factory()](#set_cell_factory) builds an [Element](../tree/element.md) for it, such as a check box, a progress bar or an icon beside a caption. Those are built only for the rows in view and kept while their row stays in view or holds focus. They are children of the table, so they take pointer input and focus and screen readers see them. An Auto column measures them too, and the column still sorts by its text.
 
@@ -198,7 +201,7 @@ Editing is off until set_read_only(false). Then F2, or a double-click on a cell,
 
 [set_group_keys()](#set_group_keys) files the rows under collapsible group header rows, the groups in the order their keys first appear. A sort orders the rows within each group. A header row toggles on a click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a header row, and it stays put while the columns scroll sideways.
 
-The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort or resize, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), and Down goes back to the rows.
+The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort, resize or move, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and Down goes back to the rows.
 
 Example: 
 ```cpp
@@ -442,6 +445,54 @@ void on_column_resized(Callback<void(const TableViewColumnResizedArgs&)> handler
 ```
 
 Called with the column and its new width in DIPs on every step of a user resize drag, and with the width it had before when Escape cancels the drag.
+
+### column_order
+
+```cpp
+const std::vector<std::size_t>& column_order() const
+```
+
+The columns in the order they are shown, left to right, as indices into [columns()](#columns). The order of [columns()](#columns) until a column moves, and again after [set_columns()](#set_columns). Every other column index in this API is an index into [columns()](#columns), wherever that column is shown.
+
+### column_display_index
+
+```cpp
+std::size_t column_display_index(std::size_t column) const
+```
+
+Where `column` is shown: its index in [column_order()](#column_order). Past the last column, the column count.
+
+### move_column
+
+```cpp
+bool move_column(std::size_t column, std::size_t display_index)
+```
+
+Shows `column` at `display_index` in [column_order()](#column_order), clamped to the columns. The others keep their order, and the sort, the widths and the selection stay. Only a leading run of frozen columns is pinned, so a frozen column moved past an unfrozen one scrolls. Returns true when the column moved. Does not raise [on_column_reordered()](#on_column_reordered).
+
+### can_user_reorder_columns
+
+```cpp
+bool can_user_reorder_columns() const
+```
+
+The table-wide switch for moving columns by dragging their headers, or by Ctrl+Shift+Left and Right on a header the keyboard is on; off by default. A column moves only among the shown columns of its own band: the frozen leading run, the scrolling columns or the frozen trailing run.
+
+### set_can_user_reorder_columns
+
+```cpp
+void set_can_user_reorder_columns(bool can)
+```
+
+See [can_user_reorder_columns()](#can_user_reorder_columns).
+
+### on_column_reordered
+
+```cpp
+void on_column_reordered(Callback<void(const TableViewColumnReorderedArgs&)> handler)
+```
+
+Called with the column and its old and new place in [column_order()](#column_order) after the user moved it by a header drag or by Ctrl+Shift+Left and Right.
 
 ### horizontal_offset
 
@@ -1325,6 +1376,16 @@ What `on_column_resized` gets on every step of a user resize.
 | --- | --- | --- | --- |
 | `column` | `std::size_t` | `0` | The resized column. |
 | `width` | `float` | `0.0f` | Its new width, DIPs. |
+
+## struct TableViewColumnReorderedArgs
+
+What `on_column_reordered` gets after the user moves a column.
+
+| Field | Type | Default | |
+| --- | --- | --- | --- |
+| `column` | `std::size_t` | `0` | The moved column, an index into the columns as they were given. |
+| `old_index` | `std::size_t` | `0` | Where it was shown before, an index into the column order. |
+| `new_index` | `std::size_t` | `0` | Where it is shown now. |
 
 ## struct TableViewCellArgs
 

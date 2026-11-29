@@ -72,6 +72,7 @@ add_executable(winui_tests
     test_parallax.cpp
     test_list_view.cpp
     test_table_view.cpp
+    test_table_view_reorder.cpp
     test_tree_view.cpp
     test_expander.cpp
     test_group_box.cpp
