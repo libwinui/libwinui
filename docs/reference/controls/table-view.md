@@ -10,11 +10,11 @@ Only the rows in view are realized, so a grid of 100,000 rows costs what a scree
 
 A cell shows its text in [rows()](#rows) unless [set_cell_factory()](#set_cell_factory) builds an [Element](../tree/element.md) for it, such as a check box, a progress bar or an icon beside a caption. Those are built only for the rows in view and kept while their row stays in view or holds focus. They are children of the table, so they take pointer input and focus and screen readers see them. An Auto column measures them too, and the column still sorts by its text.
 
-Editing is off until set_read_only(false). Then F2, or a double-click on a cell, opens an editor in the current cell. That is a [TextBox](text-box.md#uitextbox) over a text cell, or what [set_cell_editor_factory()](#set_cell_editor_factory) builds, which is the only way to edit a template cell. Enter commits and Escape cancels. [Tab](tabs.md#uitab) and Shift+Tab commit and edit the next or previous editable cell, and the selection follows. A press elsewhere in the table, or focus leaving it, commits. [on_cell_edited()](#on_cell_edited) sees every commit and can reject it, which keeps the editor open. While editing is possible, Left and Right move the current column instead of scrolling sideways, and scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
+Editing is off until set_read_only(false). Then F2, or a double-click on a cell, opens an editor in the current cell. That is a [TextBox](text-box.md#uitextbox) over a text cell, or what [set_cell_editor_factory()](#set_cell_editor_factory) builds, which is the only way to edit a template cell. Enter commits and Escape cancels. [Tab](tabs.md#uitab) and Shift+Tab commit and edit the next or previous editable cell. The selection follows as it does on Up and Down, so in Multiple mode it stays put. A press elsewhere in the table, or focus leaving it, commits. [on_cell_edited()](#on_cell_edited) sees every commit and can reject it, which keeps the editor open. While editing is possible, Left and Right move the current column instead of scrolling sideways, and scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
 
 [set_group_keys()](#set_group_keys) files the rows under collapsible group header rows, the groups in the order their keys first appear. A sort orders the rows within each group. A header row toggles on a click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a header row, and it stays put while the columns scroll sideways.
 
-[set_row_parents()](#set_row_parents) arranges the rows as a tree. A row with rows under it shows a chevron before its first cell, which a click toggles, and its children are indented 16 DIP further. Right expands a collapsed row, Left collapses an expanded one or goes up to its parent, and * expands everything under it. [set_row_filter()](#set_row_filter) shows only the rows it passes, with the rows above them in a tree.
+[set_row_parents()](#set_row_parents) arranges the rows as a tree. A row with rows under it shows a chevron before its first cell, which a click toggles, and its children are indented 16 DIP further. Right expands a collapsed row, Left collapses an expanded one or goes up to its parent, and * expands everything under it. While editing is possible, Left and Right do this only on the first column, and when there is nothing to expand or collapse they move the current column. [set_row_filter()](#set_row_filter) shows only the rows it passes, with the rows above them in a tree.
 
 The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort, resize or move, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and Down goes back to the rows.
 
@@ -159,11 +159,11 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-group_by"></span>`group_by` | `ui::Callback<std::string(const T&)>` |  | The group an item is filed under, as the text its header shows. Groups follow the order their keys first appear in [`.items`](#uitableview-items), and a sort orders the rows within each group. |
 | <span id="uitableview-grouping_enabled"></span>`grouping_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.group_by`](#uitableview-group_by) groups the rows. False shows them ungrouped, and true groups them again, with the collapsed groups still collapsed. |
 | <span id="uitableview-sticky_group_headers"></span>`sticky_group_headers` | `ui::Binding<bool>` | `{true}` | Whether the current group's header stays pinned under the column headers while its rows scroll under it. |
-| <span id="uitableview-live_shaping"></span>`live_shaping` | `ui::Binding<bool>` | `{false}` | Whether a changed item (an [ObservableVector](../core/observable-vector.md) replace or an edit) is sorted, filtered and grouped again, so its row moves. The selected item stays selected while it shows. Off by default. |
-| <span id="uitableview-filter"></span>`filter` | `ui::Callback<bool(const T&)>` |  | Which items show, for example `[](const Task& t) { return !t.done; }`. A selected item that stops showing leaves the selection. Under [`.parent_key`](#uitableview-parent_key) a shown item keeps the items above it, shown expanded. Asked again for every item when the collection changes, and by [TableViewControl::refresh_filter()](#refresh_filter) after what it tests changed. |
+| <span id="uitableview-live_shaping"></span>`live_shaping` | `ui::Binding<bool>` | `{false}` | Whether a changed item (an [ObservableVector](../core/observable-vector.md) replace or an edit) is sorted and grouped again, so its row moves. The selected item stays selected while it shows. Off by default. A changed item is filtered again either way. |
+| <span id="uitableview-filter"></span>`filter` | `ui::Callback<bool(const T&)>` |  | Which items show, for example `[](const Task& t) { return !t.done; }`. A selected item that stops showing leaves the selection. Under [`.parent_key`](#uitableview-parent_key) a shown item keeps the items above it, shown expanded. Asked again for every item when the collection changes, for the changed item alone on a replace or an edit, and by [TableViewControl::refresh_filter()](#refresh_filter) after what it tests changed. |
 | <span id="uitableview-filter_enabled"></span>`filter_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.filter`](#uitableview-filter) applies. False shows every item, and true filters them again. |
 | <span id="uitableview-row_key"></span>`row_key` | `ui::Callback<std::string(const T&)>` |  | What names an item in the tree [`.parent_key`](#uitableview-parent_key) builds. Keys must be unique. |
-| <span id="uitableview-parent_key"></span>`parent_key` | `ui::Callback<std::string(const T&)>` |  | The [`row_key`](#uitableview-row_key) of the item an item is shown under, or empty for a top-level item, for example `[](const File& f) { return f.folder; }`. Rows with items under them show a chevron and start collapsed. Right and Left expand and collapse them, Left then goes up to the parent, and * expands everything under the row. A sort orders the items under each row among themselves, and [`.group_by`](#uitableview-group_by) files the top-level items. |
+| <span id="uitableview-parent_key"></span>`parent_key` | `ui::Callback<std::string(const T&)>` |  | The [`row_key`](#uitableview-row_key) of the item an item is shown under, or empty for a top-level item, for example `[](const File& f) { return f.folder; }`. Rows with items under them show a chevron and start collapsed. Right and Left expand and collapse them, Left then goes up to the parent, and * expands everything under the row. In an editable table Right and Left do this on the first column only. A sort orders the items under each row among themselves, and [`.group_by`](#uitableview-group_by) files the top-level items. |
 | <span id="uitableview-hierarchy_enabled"></span>`hierarchy_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.parent_key`](#uitableview-parent_key) arranges the rows as a tree. False shows them flat, and true shows the same tree again. |
 | <span id="uitableview-alternating_row_background"></span>`alternating_row_background` | `ui::Binding<ui::Paint>` |  | The banding color. Empty, the default, uses the theme's banding color. Drawn only with [`alternating_rows`](#uitableview-alternating_rows). |
 | <span id="uitableview-on_selection_changed"></span>`on_selection_changed` | `ui::Callback<void(ui::SelectedItem<std::type_identity_t<T>>)>` |  | Fires when the user changes the selection, by click or keys. A change that comes from a binding, a write to [`selected_row`](#uitableview-selected_row) or a change of [`.items`](#uitableview-items), doesn't run it. Called with a copy of the selected row's item, the first in [`.items`](#uitableview-items) order under Multiple and Extended, or unset when nothing is selected (see [ui::SelectedItem](../tree/spec-vocabulary.md#selecteditem)). The copy is safe to keep. |
@@ -208,11 +208,11 @@ Only the rows in view are realized, so a grid of 100,000 rows costs what a scree
 
 A cell shows its text in [rows()](#rows) unless [set_cell_factory()](#set_cell_factory) builds an [Element](../tree/element.md) for it, such as a check box, a progress bar or an icon beside a caption. Those are built only for the rows in view and kept while their row stays in view or holds focus. They are children of the table, so they take pointer input and focus and screen readers see them. An Auto column measures them too, and the column still sorts by its text.
 
-Editing is off until set_read_only(false). Then F2, or a double-click on a cell, opens an editor in the current cell. That is a [TextBox](text-box.md#uitextbox) over a text cell, or what [set_cell_editor_factory()](#set_cell_editor_factory) builds, which is the only way to edit a template cell. Enter commits and Escape cancels. [Tab](tabs.md#uitab) and Shift+Tab commit and edit the next or previous editable cell, and the selection follows. A press elsewhere in the table, or focus leaving it, commits. [on_cell_edited()](#on_cell_edited) sees every commit and can reject it, which keeps the editor open. While editing is possible, Left and Right move the current column instead of scrolling sideways, and scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
+Editing is off until set_read_only(false). Then F2, or a double-click on a cell, opens an editor in the current cell. That is a [TextBox](text-box.md#uitextbox) over a text cell, or what [set_cell_editor_factory()](#set_cell_editor_factory) builds, which is the only way to edit a template cell. Enter commits and Escape cancels. [Tab](tabs.md#uitab) and Shift+Tab commit and edit the next or previous editable cell. The selection follows as it does on Up and Down, so in Multiple mode it stays put. A press elsewhere in the table, or focus leaving it, commits. [on_cell_edited()](#on_cell_edited) sees every commit and can reject it, which keeps the editor open. While editing is possible, Left and Right move the current column instead of scrolling sideways, and scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
 
 [set_group_keys()](#set_group_keys) files the rows under collapsible group header rows, the groups in the order their keys first appear. A sort orders the rows within each group. A header row toggles on a click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a header row, and it stays put while the columns scroll sideways.
 
-[set_row_parents()](#set_row_parents) arranges the rows as a tree. A row with rows under it shows a chevron before its first cell, which a click toggles, and its children are indented 16 DIP further. Right expands a collapsed row, Left collapses an expanded one or goes up to its parent, and * expands everything under it. [set_row_filter()](#set_row_filter) shows only the rows it passes, with the rows above them in a tree.
+[set_row_parents()](#set_row_parents) arranges the rows as a tree. A row with rows under it shows a chevron before its first cell, which a click toggles, and its children are indented 16 DIP further. Right expands a collapsed row, Left collapses an expanded one or goes up to its parent, and * expands everything under it. While editing is possible, Left and Right do this only on the first column, and when there is nothing to expand or collapse they move the current column. [set_row_filter()](#set_row_filter) shows only the rows it passes, with the rows above them in a tree.
 
 The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort, resize or move, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and Down goes back to the rows.
 
@@ -673,7 +673,7 @@ The selected row with the lowest index into [rows()](#rows). Unset when nothing 
 void set_selected_row(std::optional<std::size_t> index)
 ```
 
-Selects `index` alone, clamped to the rows, and scrolls it into view. Does nothing, and fires no callback, if it is already the selection, if there are no rows, or under SelectionMode::None. Unset clears the selection.
+Selects `index` alone, clamped to the rows, and scrolls it into view. Does nothing, and fires no callback, if it is already the selection, if there are no rows, or under SelectionMode::None. Unset, or a row the filter hides, clears the selection.
 
 ### selected_rows
 
@@ -689,7 +689,7 @@ Every selected row, as ascending indices into [rows()](#rows).
 void set_selected_rows(std::vector<std::size_t> rows)
 ```
 
-Replaces the selection. Indices past the rows are dropped, Single keeps the lowest, None keeps nothing, and an empty list clears it. Raises [on_selection_changed()](#on_selection_changed) when the selection changed.
+Replaces the selection. Indices past the rows and rows the filter hides are dropped (see [row_shown_by_filter()](#row_shown_by_filter)), Single keeps the lowest, None keeps nothing, and an empty list clears it. Raises [on_selection_changed()](#on_selection_changed) when the selection changed.
 
 ### is_row_selected
 
@@ -905,7 +905,7 @@ Replaces one cell's text in [rows()](#rows) and redraws. The row keeps its place
 void update_row(std::size_t row, std::vector<std::string> cells, std::optional<std::string> group_key = std::nullopt)
 ```
 
-Replaces one row's text in [rows()](#rows), and its group key when [`group_key`](#group_key) is set, and builds its template cells again. The row keeps its place until the next sort, and an open cell editor stays open. With grouping on, a changed group key files the row under its new group.
+Replaces one row's text in [rows()](#rows), and its group key when [`group_key`](#group_key) is set, and builds its template cells again. The row keeps its place until the next sort, and an open cell editor stays open. The filter ([set_row_filter()](#set_row_filter)) is asked about the row again, and with grouping on a changed group key files the row under its new group, both once an open edit closes.
 
 ### live_shaping
 
@@ -913,7 +913,7 @@ Replaces one row's text in [rows()](#rows), and its group key when [`group_key`]
 bool live_shaping() const
 ```
 
-Whether [update_row()](#update_row) sorts and groups the rows again, so a row whose value changed moves to its new place. Off by default: a row keeps its place until the next sort or [set_rows()](#set_rows). The selection stays on the same rows either way, and an open edit holds the rows still.
+Whether [update_row()](#update_row) and a committed cell edit sort and group the rows again, so a row whose value changed moves to its new place. Off by default: a row keeps its place until the next sort or [set_rows()](#set_rows). Either way the changed row is filtered again, and the selection stays on the same rows. An open edit holds the rows still, and they move when it closes.
 
 ### set_live_shaping
 
@@ -1073,7 +1073,7 @@ The group of the row or header at view position `position`. Unset past the end o
 void set_row_filter(RowFilter filter)
 ```
 
-Sets the filter: only the rows it passes are shown, sorted and grouped, and a group none of whose rows pass has no header. Under a tree ([set_row_parents()](#set_row_parents)) a passing row keeps its parent rows, shown expanded. A selected row that stops passing leaves the selection, which raises [on_selection_changed()](#on_selection_changed). The filter is asked for every row again by [set_rows()](#set_rows) and [refresh_filter()](#refresh_filter), and for a changed row by [update_row()](#update_row) under [live_shaping()](#live_shaping). Empty, the default, shows every row.
+Sets the filter: only the rows it passes are shown, sorted and grouped, and a group none of whose rows pass has no header. Under a tree ([set_row_parents()](#set_row_parents)) a passing row keeps its parent rows, shown expanded. A selected row that stops passing leaves the selection, which raises [on_selection_changed()](#on_selection_changed). The filter is asked for every row again by [set_rows()](#set_rows) and [refresh_filter()](#refresh_filter), and for a changed row by [update_row()](#update_row) and a committed cell edit, which sorts the rows again when the row starts or stops showing. Empty, the default, shows every row.
 
 ### refresh_filter
 
@@ -1489,7 +1489,7 @@ void enabled_changed() override
 bool key_override(const KeyEvent& e) override
 ```
 
-The row keys described in the class comment. Left and Right scroll sideways, move the current column while editing is possible, or collapse and expand the group header the cursor is on. F2 opens an editor. While one is open, Enter commits, Escape cancels and every other key goes to the editor. Ignored while disabled or unfocused.
+The row keys described in the class comment. Left and Right scroll sideways, move the current column while editing is possible, or collapse and expand the group header or the tree row the cursor is on. F2 opens an editor. While one is open, Enter commits, Escape cancels and every other key goes to the editor. Ignored while disabled or unfocused.
 
 ### text_override
 
@@ -1655,8 +1655,8 @@ One column of a [TableView](#uitableview): its header, its width and how the use
 | `can_resize` | `bool` | `true` | Whether the user can drag this column's header divider. The table's can_user_resize_columns() must be on too. |
 | `can_sort` | `bool` | `true` | Whether a click on this header sorts by it. The table's can_user_sort_columns() must be on too. sort_by_column() works either way. |
 | `sort_cycle` | `TableViewSortCycle` | `TableViewSortCycle::AscendingDescending` | The directions repeated header clicks step through. |
-| `frozen` | `bool` | `false` | Whether the column stays put while the others scroll sideways. Only a leading run of frozen columns is pinned. A frozen column after an unfrozen one scrolls. |
-| `frozen_trailing` | `bool` | `false` | Whether the column stays put against the right edge while the others scroll sideways. Only a trailing run of such columns is pinned, and [`frozen`](#struct-tableviewcolumn) wins on a column that sets both. |
+| `frozen` | `bool` | `false` | Whether the column stays put while the others scroll sideways. Only a leading run of frozen columns is pinned. A frozen column after a shown unfrozen one scrolls, and hidden columns don't break the run. |
+| `frozen_trailing` | `bool` | `false` | Whether the column stays put against the right edge while the others scroll sideways. Only a trailing run of such columns is pinned, hidden columns left out, and [`frozen`](#struct-tableviewcolumn) wins on a column that sets both. |
 | `read_only` | `bool` | `false` | Whether the column's cells are never edited, even in a table that allows editing (TableViewControl::set_read_only(false)). A read-only column can still be the current one. |
 | `visible` | `bool` | `true` | Whether the column shows. A hidden one takes no room and the keyboard skips it. |
 
