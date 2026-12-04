@@ -2964,6 +2964,32 @@ TEST_CASE("A changed group key leaves the rows in place while grouping is off", 
     CHECK(table->position_of_row(2) < table->position_of_row(0));
 }
 
+TEST_CASE("A TableView opens scrolled to its selected row after its opening sort", "[data-grid][spec]")
+{
+    std::vector<Item> items;
+    for (int i = 0; i < 50; ++i)
+    {
+        items.push_back(Item{std::to_string(i), i});
+    }
+    ui::Control<ui::TableView<Item>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+        .items          = std::move(items),
+        .columns        = {{.header  = "Size",
+                            .width   = 100.0f,
+                            .text    = [](const Item& i) { return std::to_string(i.size); },
+                            .compare = [](const Item& a, const Item& b) { return a.size <=> b.size; }}},
+        .selected_row   = std::size_t{0},
+        .sort_column    = std::size_t{0},
+        .sort_direction = TableViewSortDirection::Descending,
+        .control        = table,
+    });
+    (void)lay_out(*table, 400.0f, 300.0f);
+    REQUIRE(table->selected_row() == 0);
+    REQUIRE(table->position_of_row(0) == 49); // the last row once sorted
+    // The table is 300 DIPs tall, so the last row shows once the rows above it scroll out.
+    CHECK(table->scroll_offset() >= 50.0f * table->row_height() - 300.0f);
+}
+
 TEST_CASE("TableView keeps the selection on the same items across ObservableVector edits", "[data-grid][spec]")
 {
     ObservableVector<std::string>           names{"a", "b", "c"};

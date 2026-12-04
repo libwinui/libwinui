@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -241,6 +242,12 @@ struct TableView;
 /// their keys first appear. A sort orders the rows within each group. A header row toggles on a
 /// click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a
 /// header row, and it stays put while the columns scroll sideways.
+///
+/// set_row_parents() arranges the rows as a tree. A row with rows under it shows a chevron before
+/// its first cell, which a click toggles, and its children are indented 16 DIP further. Right
+/// expands a collapsed row, Left collapses an expanded one or goes up to its parent, and *
+/// expands everything under it. set_row_filter() shows only the rows it passes, with the rows
+/// above them in a tree.
 ///
 /// The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through
 /// the rows and group headers in view order and scroll the row into view. Space selects in Single
@@ -757,6 +764,97 @@ public:
         return detail::optional_index(position_group(position));
     }
 
+    // ---- filtering ----
+    /// Whether row `row`, an index into rows(), is shown.
+    using RowFilter = Callback<bool(std::size_t row)>;
+    /// Sets the filter: only the rows it passes are shown, sorted and grouped, and a group none of
+    /// whose rows pass has no header. Under a tree (set_row_parents()) a passing row keeps its
+    /// parent rows, shown expanded. A selected row that stops passing leaves the selection, which
+    /// raises on_selection_changed(). The filter is asked for every row again by set_rows() and
+    /// refresh_filter(), and for a changed row by update_row() under live_shaping(). Empty, the
+    /// default, shows every row.
+    void set_row_filter(RowFilter filter);
+    /// Asks the filter again about every row, after what it tests changed.
+    void refresh_filter();
+    /// Whether the filter applies; on by default. Off shows every row and keeps the filter, so
+    /// turning it back on filters again.
+    [[nodiscard]] inline bool filter_enabled() const
+    {
+        return filter_enabled_;
+    }
+    void set_filter_enabled(bool enabled); ///< See filter_enabled().
+    /// Whether row `row` is shown by the filter: it passes, or a row under it does. True for every
+    /// row without a filter, and false past the last row.
+    [[nodiscard]] inline bool row_shown_by_filter(std::size_t row) const
+    {
+        return row < kept_.size() && kept_[row] != 0;
+    }
+    /// How many rows the filter shows, in or out of view, collapsed ones included.
+    [[nodiscard]] inline std::size_t shown_row_count() const
+    {
+        return kept_count_;
+    }
+
+    // ---- tree ----
+    /// Arranges the rows as a tree: one key and one parent key per row, by index into rows(). A
+    /// row whose parent key is another row's key is shown under that row, indented one step
+    /// further, and that row shows a chevron that expands and collapses it. An empty parent key,
+    /// or one that names no row, makes a top-level row. Where parent keys form a loop, the loop's
+    /// first row in rows() is top-level and the others stay under it. A key shared by several
+    /// rows names the first of them. A sort orders each row's children among themselves. Grouping
+    /// files the top-level rows, each with the rows under it. Rows start collapsed, and a row
+    /// keeps its expansion while its key is in use. Empty lists, the default, show the rows flat.
+    void set_row_parents(std::vector<std::string> keys, std::vector<std::string> parent_keys);
+    /// The keys set_row_parents() was given.
+    [[nodiscard]] inline const std::vector<std::string>& row_keys() const
+    {
+        return row_keys_;
+    }
+    /// The parent keys set_row_parents() was given.
+    [[nodiscard]] inline const std::vector<std::string>& parent_keys() const
+    {
+        return parent_keys_;
+    }
+    /// Whether the keys arrange the rows as a tree; on by default. Off shows them flat and keeps
+    /// the keys and every row's expansion, so turning it back on shows the same tree.
+    [[nodiscard]] inline bool hierarchy_enabled() const
+    {
+        return hierarchy_enabled_;
+    }
+    void set_hierarchy_enabled(bool enabled); ///< See hierarchy_enabled().
+    /// Whether the rows are shown as a tree: there are keys and hierarchy_enabled() is on.
+    [[nodiscard]] inline bool is_hierarchical() const
+    {
+        return !parent_.empty();
+    }
+    /// How deep row `row` sits in the tree: 0 for a top-level row, and for every row of a flat
+    /// table.
+    [[nodiscard]] inline std::size_t row_depth(std::size_t row) const
+    {
+        return row < depth_.size() ? depth_[row] : 0;
+    }
+    /// The row that row `row` is shown under. Unset for a top-level row and in a flat table.
+    [[nodiscard]] inline std::optional<std::size_t> parent_of_row(std::size_t row) const
+    {
+        return detail::optional_index(row < parent_.size() ? parent_[row] : detail::NoIndex);
+    }
+    /// Whether row `row` has rows under it that the filter shows, so it shows a chevron.
+    [[nodiscard]] inline bool row_has_children(std::size_t row) const
+    {
+        return row < has_children_.size() && has_children_[row] != 0;
+    }
+    /// Whether row `row` has rows under it and shows them.
+    [[nodiscard]] bool is_row_expanded(std::size_t row) const;
+    /// Expands or collapses row `row`. A keyboard cursor on a row this hides moves to `row`, and
+    /// the selection stays. Does nothing for a row without children.
+    void set_row_expanded(std::size_t row, bool expanded);
+    /// Expands row `row` and every row under it.
+    void expand_row_subtree(std::size_t row);
+    /// Expands every row with children, and every one that gets children later.
+    void expand_all_rows();
+    /// Collapses every row, and every one that gets children later.
+    void collapse_all_rows();
+
     // ---- appearance ----
     /// Row separators, column separators, both (the default) or neither.
     [[nodiscard]] inline TableViewGridLinesVisibility grid_lines_visibility() const
@@ -893,7 +991,7 @@ private:
         return key == Key::ArrowUp || key == Key::ArrowDown ||
                ((key == Key::ArrowLeft || key == Key::ArrowRight) &&
                 (horizontal_extent() > 0.0f || !read_only_ || editor_ != nullptr || cursor_header_ != detail::NoIndex ||
-                 header_cursor_ != detail::NoIndex));
+                 header_cursor_ != detail::NoIndex || !parent_.empty()));
     }
     // The public index getters' private forms, NoIndex for none, as the code below works with them.
     [[nodiscard]] inline std::size_t row_at(std::size_t position) const
@@ -1043,8 +1141,39 @@ private:
         return column_frozen(column) || column_frozen_trailing(column);
     }
     [[nodiscard]] float trailing_frozen_width() const;
-    // `padding` for a cell of `column`, its left side moved under grouping.
-    [[nodiscard]] Thickness lead_padding(std::size_t column, Thickness padding, const Theme& theme) const;
+    // `padding` for a cell of `column` in row `row`, its left side moved under grouping and, for
+    // the lead column of a tree, past the indent and the chevron.
+    [[nodiscard]] Thickness lead_padding(std::size_t  column,
+                                         Thickness    padding,
+                                         const Theme& theme,
+                                         std::size_t  row = detail::NoIndex) const;
+    // A tree row's indent in the lead column, before its chevron's gutter, DIPs.
+    [[nodiscard]] float tree_indent(std::size_t row, const Theme& theme) const;
+    // The chevron's gutter of tree row `row` in a row element at `row_rect`, or an empty rect.
+    [[nodiscard]] Rect tree_gutter(std::size_t row, const Rect& row_rect, const Theme& theme) const;
+    // Filtering and the tree.
+    void                       run_filter();
+    void                       drop_hidden_selection();
+    [[nodiscard]] bool         row_expanded(std::size_t row) const;
+    void                       reshape_rows(); // apply_sort(), refresh_rows(), and the cursor out of a collapse
+    void                       toggle_row(std::size_t row);
+    RowFilter                  row_filter_;
+    bool                       filter_enabled_ = true;
+    std::vector<unsigned char> passes_;  // by row: what the filter said last
+    std::vector<unsigned char> kept_;    // by row: passes, or a row under it does
+    std::vector<unsigned char> context_; // by row: kept only for a row under it
+    std::size_t                kept_count_ = 0;
+    std::vector<std::string>   row_keys_;
+    std::vector<std::string>   parent_keys_;
+    bool                       hierarchy_enabled_ = true;
+    std::vector<std::size_t>   parent_;       // by row; empty while flat
+    std::vector<std::size_t>   depth_;        // by row
+    std::vector<unsigned char> has_children_; // by row: has kept children
+    // Expansion by key: the default, the keys that differ from it, and the context rows the user
+    // collapsed while the filter showed them.
+    bool                            rows_expanded_default_ = false;
+    std::unordered_set<std::string> expansion_flips_;
+    std::unordered_set<std::string> context_collapsed_;
     // The room a header keeps after its caption for the sort indicator.
     [[nodiscard]] float sort_indicator_room(std::size_t column, const Theme& theme) const;
     // Whether the column's trailing line is left out because it lands on the right border.
@@ -1444,7 +1573,8 @@ struct TableColumn
 ///
 /// `.read_only = false` lets the user edit cells with F2 or a double-click. Enter commits and
 /// Escape cancels. `.on_cell_edited` writes each value into its item or rejects it. `.group_by`
-/// files the rows under collapsible group headers.
+/// files the rows under collapsible group headers, `.row_key` and `.parent_key` nest them as a
+/// tree, and `.filter` shows only the items it passes.
 ///
 /// Example:
 /// @code
@@ -1523,6 +1653,11 @@ struct TableView
     Binding<SelectionMode> selection_mode{SelectionMode::Single};
     /// Whether header clicks sort. Columns opt out with `can_sort`.
     Binding<bool> can_user_sort_columns{true};
+    /// The column the table opens sorted by, an index into `.columns`, in `sort_direction`. Unset,
+    /// the default, opens in the order of `.items`. A header click changes it later.
+    std::optional<std::size_t> sort_column{};
+    /// The direction `sort_column` opens in.
+    TableViewSortDirection sort_direction = TableViewSortDirection::Ascending;
     /// Whether header dividers can be dragged. Columns opt out with `can_resize`.
     Binding<bool> can_user_resize_columns{true};
     /// Whether dragging a header, or Ctrl+Shift+Left and Right on it, moves its column. Off by
@@ -1545,9 +1680,28 @@ struct TableView
     /// Whether the current group's header stays pinned under the column headers while its rows
     /// scroll under it.
     Binding<bool> sticky_group_headers{true};
-    /// Whether a changed item (an ObservableVector replace or an edit) is sorted and grouped
-    /// again, so its row moves. The selected item stays selected. Off by default.
+    /// Whether a changed item (an ObservableVector replace or an edit) is sorted, filtered and
+    /// grouped again, so its row moves. The selected item stays selected while it shows. Off by
+    /// default.
     Binding<bool> live_shaping{false};
+    /// Which items show, for example `[](const Task& t) { return !t.done; }`. A selected item that
+    /// stops showing leaves the selection. Under `.parent_key` a shown item keeps the items above
+    /// it, shown expanded. Asked again for every item when the collection changes, and by
+    /// TableViewControl::refresh_filter() after what it tests changed.
+    Callback<bool(const T&)> filter{};
+    /// Whether `.filter` applies. False shows every item, and true filters them again.
+    Binding<bool> filter_enabled{true};
+    /// What names an item in the tree `.parent_key` builds. Keys must be unique.
+    Callback<std::string(const T&)> row_key{};
+    /// The `row_key` of the item an item is shown under, or empty for a top-level item, for
+    /// example `[](const File& f) { return f.folder; }`. Rows with items under them show a
+    /// chevron and start collapsed. Right and Left expand and collapse them, Left then goes up to
+    /// the parent, and * expands everything under the row. A sort orders the items under each
+    /// row among themselves, and `.group_by` files the top-level items.
+    Callback<std::string(const T&)> parent_key{};
+    /// Whether `.parent_key` arranges the rows as a tree. False shows them flat, and true shows
+    /// the same tree again.
+    Binding<bool> hierarchy_enabled{true};
 
     // ---- appearance / layout ----
     /// The banding color. Empty, the default, uses the theme's banding color. Drawn only with
@@ -1701,6 +1855,11 @@ struct TableView
             header_menus.push_back(std::move(column.header_context_menu));
         }
         node->set_columns(std::move(headers));
+        if (filter)
+        {
+            node->set_row_filter([state = model.state, filter = std::move(filter)](std::size_t row) mutable
+                                 { return row < state->size() && filter(state->at(row)); });
+        }
         if (item_context_menu)
         {
             node->set_item_context_menu(detail::indexed_function<T>(model.state, std::move(item_context_menu)));
@@ -1816,8 +1975,14 @@ struct TableView
 
         // The cell text (and group key) of every item, read again whenever the collection reports
         // a change.
-        auto fill = [raw, state = model.state, cells, group_by = std::move(group_by)](const CollectionChange* change) mutable
+        auto fill = [raw,
+                     state = model.state,
+                     cells,
+                     group_by   = std::move(group_by),
+                     row_key    = std::move(row_key),
+                     parent_key = std::move(parent_key)](const CollectionChange* change) mutable
         {
+            const bool tree     = row_key && parent_key;
             const auto row_text = [&](std::size_t i)
             {
                 std::vector<std::string> row;
@@ -1829,7 +1994,20 @@ struct TableView
                 return row;
             };
             // A replaced item reads its own row again, not every row: one edit in a long table.
-            if (change != nullptr && change->kind == CollectionChangeKind::Replaced)
+            // One that moved in the tree reads them all.
+            const auto moved_in_tree = [&]
+            {
+                for (std::size_t i = change->index; tree && i < change->index + change->count && i < state->size(); ++i)
+                {
+                    if (i >= raw->row_keys().size() || i >= raw->parent_keys().size() ||
+                        raw->row_keys()[i] != row_key(state->at(i)) || raw->parent_keys()[i] != parent_key(state->at(i)))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (change != nullptr && change->kind == CollectionChangeKind::Replaced && !moved_in_tree())
             {
                 for (std::size_t i = change->index; i < change->index + change->count && i < state->size(); ++i)
                 {
@@ -1849,6 +2027,19 @@ struct TableView
                 }
             }
             raw->set_group_keys(std::move(keys));
+            if (tree)
+            {
+                std::vector<std::string> ids;
+                std::vector<std::string> parents;
+                ids.reserve(state->size());
+                parents.reserve(state->size());
+                for (std::size_t i = 0; i < state->size(); ++i)
+                {
+                    ids.push_back(row_key(state->at(i)));
+                    parents.push_back(parent_key(state->at(i)));
+                }
+                raw->set_row_parents(std::move(ids), std::move(parents));
+            }
             // The items that were selected stay selected; a Reset replaces them all and clears it.
             std::vector<std::size_t> selected;
             if (change != nullptr && change->kind != CollectionChangeKind::Reset)
@@ -1865,11 +2056,6 @@ struct TableView
                 [fill = std::move(fill)](const CollectionChange& change) mutable { fill(&change); }));
         }
 
-        apply(selected_row, *node, [raw](const std::optional<std::size_t>& index) { raw->set_selected_row(index); });
-        if (selected_indices.reactive() || !selected_indices.initial().empty())
-        {
-            apply(selected_indices, *node, [raw](const std::vector<std::size_t>& rows) { raw->set_selected_rows(rows); });
-        }
         apply(can_user_sort_columns, *node, [raw](const bool& value) { raw->set_can_user_sort_columns(value); });
         apply(can_user_resize_columns, *node, [raw](const bool& value) { raw->set_can_user_resize_columns(value); });
         apply(can_user_reorder_columns, *node, [raw](const bool& value) { raw->set_can_user_reorder_columns(value); });
@@ -1879,6 +2065,18 @@ struct TableView
         apply(alternating_rows, *node, [raw](const bool& value) { raw->set_alternating_rows(value); });
         apply(read_only, *node, [raw](const bool& value) { raw->set_read_only(value); });
         apply(grouping_enabled, *node, [raw](const bool& value) { raw->set_grouping_enabled(value); });
+        apply(filter_enabled, *node, [raw](const bool& value) { raw->set_filter_enabled(value); });
+        apply(hierarchy_enabled, *node, [raw](const bool& value) { raw->set_hierarchy_enabled(value); });
+        if (sort_column)
+        {
+            (void)raw->sort_by_column(*sort_column, sort_direction);
+        }
+        // The selection comes after the rows are shaped, so the table opens scrolled to it.
+        apply(selected_row, *node, [raw](const std::optional<std::size_t>& index) { raw->set_selected_row(index); });
+        if (selected_indices.reactive() || !selected_indices.initial().empty())
+        {
+            apply(selected_indices, *node, [raw](const std::vector<std::size_t>& rows) { raw->set_selected_rows(rows); });
+        }
         apply(sticky_group_headers, *node, [raw](const bool& value) { raw->set_sticky_group_headers(value); });
         apply(enabled, *node, [raw](const bool& value) { raw->set_enabled(value); });
         apply(alternating_row_background,

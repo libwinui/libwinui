@@ -14,6 +14,8 @@ Editing is off until set_read_only(false). Then F2, or a double-click on a cell,
 
 [set_group_keys()](#set_group_keys) files the rows under collapsible group header rows, the groups in the order their keys first appear. A sort orders the rows within each group. A header row toggles on a click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a header row, and it stays put while the columns scroll sideways.
 
+[set_row_parents()](#set_row_parents) arranges the rows as a tree. A row with rows under it shows a chevron before its first cell, which a click toggles, and its children are indented 16 DIP further. Right expands a collapsed row, Left collapses an expanded one or goes up to its parent, and * expands everything under it. [set_row_filter()](#set_row_filter) shows only the rows it passes, with the rows above them in a tree.
+
 The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort, resize or move, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and Down goes back to the rows.
 
 Example: 
@@ -67,7 +69,7 @@ A virtualized table: one row per item, one cell per column. Builds a [ui::TableV
 
 A header click sorts the table's view of the rows by that column, never [`.items`](#uitableview-items), and the selection stays on the same items. Dragging a header's divider resizes the column and reports it through [`.on_column_resized`](#uitableview-on_column_resized). Columns wider than the table scroll sideways, except frozen ones. Row indices ([`.selected_row`](#uitableview-selected_row), [`.selected_indices`](#uitableview-selected_indices)) are positions in [`.items`](#uitableview-items), whatever the sort or grouping. Nothing is selected until the user or [`.selected_row`](#uitableview-selected_row) picks a row.
 
-[`.read_only = false`](#uitableview-read_only) lets the user edit cells with F2 or a double-click. Enter commits and Escape cancels. [`.on_cell_edited`](#uitableview-on_cell_edited) writes each value into its item or rejects it. [`.group_by`](#uitableview-group_by) files the rows under collapsible group headers.
+[`.read_only = false`](#uitableview-read_only) lets the user edit cells with F2 or a double-click. Enter commits and Escape cancels. [`.on_cell_edited`](#uitableview-on_cell_edited) writes each value into its item or rejects it. [`.group_by`](#uitableview-group_by) files the rows under collapsible group headers, [`.row_key`](#uitableview-row_key) and [`.parent_key`](#uitableview-parent_key) nest them as a tree, and [`.filter`](#uitableview-filter) shows only the items it passes.
 
 Example: 
 ```cpp
@@ -119,16 +121,18 @@ Every field, in the order a designated initializer names them:
 ```cpp
 ui::TableView{
     .items, .key, .columns, .selected_row, .selected_indices, .row_height,
-    .size_rows_to_content, .selection_mode, .can_user_sort_columns, .can_user_resize_columns,
-    .can_user_reorder_columns, .grid_lines_visibility, .alternating_rows, .read_only,
-    .group_by, .grouping_enabled, .sticky_group_headers, .live_shaping,
-    .alternating_row_background, .style, .margin, .width, .height, .min_width, .min_height,
-    .max_width, .max_height, .horizontal_alignment, .vertical_alignment, .visible, .tool_tip,
-    .enabled, .accessibility, .on_selection_changed, .on_sorting, .on_sorted,
-    .on_column_resized, .on_column_reordered, .on_beginning_edit, .on_cell_edited,
-    .on_pointer_entered, .on_pointer_exited, .on_got_focus, .on_lost_focus, .on_key_down,
-    .on_wheel, .control, .empty_content, .group_header_template, .item_context_menu,
-    .cell_context_menu, .header_context_menu, .group_header_context_menu, .table_context_menu
+    .size_rows_to_content, .selection_mode, .can_user_sort_columns, .sort_column,
+    .sort_direction, .can_user_resize_columns, .can_user_reorder_columns,
+    .grid_lines_visibility, .alternating_rows, .read_only, .group_by, .grouping_enabled,
+    .sticky_group_headers, .live_shaping, .filter, .filter_enabled, .row_key, .parent_key,
+    .hierarchy_enabled, .alternating_row_background, .style, .margin, .width, .height,
+    .min_width, .min_height, .max_width, .max_height, .horizontal_alignment,
+    .vertical_alignment, .visible, .tool_tip, .enabled, .accessibility, .on_selection_changed,
+    .on_sorting, .on_sorted, .on_column_resized, .on_column_reordered, .on_beginning_edit,
+    .on_cell_edited, .on_pointer_entered, .on_pointer_exited, .on_got_focus, .on_lost_focus,
+    .on_key_down, .on_wheel, .control, .empty_content, .group_header_template,
+    .item_context_menu, .cell_context_menu, .header_context_menu, .group_header_context_menu,
+    .table_context_menu
 }
 ```
 
@@ -145,6 +149,8 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-size_rows_to_content"></span>`size_rows_to_content` | `ui::Binding<bool>` | `{false}` | Whether rows grow past [`row_height`](#uitableview-row_height) to fit their tallest cell, wrapping the text cells. |
 | <span id="uitableview-selection_mode"></span>`selection_mode` | `ui::Binding<ui::SelectionMode>` | `{ui::SelectionMode::Single}` | None, Single (the default), Multiple or Extended. |
 | <span id="uitableview-can_user_sort_columns"></span>`can_user_sort_columns` | `ui::Binding<bool>` | `{true}` | Whether header clicks sort. Columns opt out with `can_sort`. |
+| <span id="uitableview-sort_column"></span>`sort_column` | `std::optional<std::size_t>` |  | The column the table opens sorted by, an index into [`.columns`](#uitableview-columns), in [`sort_direction`](#uitableview-sort_direction). Unset, the default, opens in the order of [`.items`](#uitableview-items). A header click changes it later. |
+| <span id="uitableview-sort_direction"></span>`sort_direction` | `ui::TableViewSortDirection` | `ui::TableViewSortDirection::Ascending` | The direction [`sort_column`](#uitableview-sort_column) opens in. |
 | <span id="uitableview-can_user_resize_columns"></span>`can_user_resize_columns` | `ui::Binding<bool>` | `{true}` | Whether header dividers can be dragged. Columns opt out with `can_resize`. |
 | <span id="uitableview-can_user_reorder_columns"></span>`can_user_reorder_columns` | `ui::Binding<bool>` | `{false}` | Whether dragging a header, or Ctrl+Shift+Left and Right on it, moves its column. Off by default. A frozen column moves only among the frozen ones. Column indices everywhere else stay those of [`.columns`](#uitableview-columns). |
 | <span id="uitableview-grid_lines_visibility"></span>`grid_lines_visibility` | `ui::Binding<ui::TableViewGridLinesVisibility>` | `{ui::TableViewGridLinesVisibility::All}` | Which grid lines show: All (the default), Horizontal, Vertical or None. |
@@ -153,7 +159,12 @@ Fields, in declaration order (designators must follow it):
 | <span id="uitableview-group_by"></span>`group_by` | `ui::Callback<std::string(const T&)>` |  | The group an item is filed under, as the text its header shows. Groups follow the order their keys first appear in [`.items`](#uitableview-items), and a sort orders the rows within each group. |
 | <span id="uitableview-grouping_enabled"></span>`grouping_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.group_by`](#uitableview-group_by) groups the rows. False shows them ungrouped, and true groups them again, with the collapsed groups still collapsed. |
 | <span id="uitableview-sticky_group_headers"></span>`sticky_group_headers` | `ui::Binding<bool>` | `{true}` | Whether the current group's header stays pinned under the column headers while its rows scroll under it. |
-| <span id="uitableview-live_shaping"></span>`live_shaping` | `ui::Binding<bool>` | `{false}` | Whether a changed item (an [ObservableVector](../core/observable-vector.md) replace or an edit) is sorted and grouped again, so its row moves. The selected item stays selected. Off by default. |
+| <span id="uitableview-live_shaping"></span>`live_shaping` | `ui::Binding<bool>` | `{false}` | Whether a changed item (an [ObservableVector](../core/observable-vector.md) replace or an edit) is sorted, filtered and grouped again, so its row moves. The selected item stays selected while it shows. Off by default. |
+| <span id="uitableview-filter"></span>`filter` | `ui::Callback<bool(const T&)>` |  | Which items show, for example `[](const Task& t) { return !t.done; }`. A selected item that stops showing leaves the selection. Under [`.parent_key`](#uitableview-parent_key) a shown item keeps the items above it, shown expanded. Asked again for every item when the collection changes, and by [TableViewControl::refresh_filter()](#refresh_filter) after what it tests changed. |
+| <span id="uitableview-filter_enabled"></span>`filter_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.filter`](#uitableview-filter) applies. False shows every item, and true filters them again. |
+| <span id="uitableview-row_key"></span>`row_key` | `ui::Callback<std::string(const T&)>` |  | What names an item in the tree [`.parent_key`](#uitableview-parent_key) builds. Keys must be unique. |
+| <span id="uitableview-parent_key"></span>`parent_key` | `ui::Callback<std::string(const T&)>` |  | The [`row_key`](#uitableview-row_key) of the item an item is shown under, or empty for a top-level item, for example `[](const File& f) { return f.folder; }`. Rows with items under them show a chevron and start collapsed. Right and Left expand and collapse them, Left then goes up to the parent, and * expands everything under the row. A sort orders the items under each row among themselves, and [`.group_by`](#uitableview-group_by) files the top-level items. |
+| <span id="uitableview-hierarchy_enabled"></span>`hierarchy_enabled` | `ui::Binding<bool>` | `{true}` | Whether [`.parent_key`](#uitableview-parent_key) arranges the rows as a tree. False shows them flat, and true shows the same tree again. |
 | <span id="uitableview-alternating_row_background"></span>`alternating_row_background` | `ui::Binding<ui::Paint>` |  | The banding color. Empty, the default, uses the theme's banding color. Drawn only with [`alternating_rows`](#uitableview-alternating_rows). |
 | <span id="uitableview-on_selection_changed"></span>`on_selection_changed` | `ui::Callback<void(ui::SelectedItem<std::type_identity_t<T>>)>` |  | Fires when the user changes the selection, by click or keys. A change that comes from a binding, a write to [`selected_row`](#uitableview-selected_row) or a change of [`.items`](#uitableview-items), doesn't run it. Called with a copy of the selected row's item, the first in [`.items`](#uitableview-items) order under Multiple and Extended, or unset when nothing is selected (see [ui::SelectedItem](../tree/spec-vocabulary.md#selecteditem)). The copy is safe to keep. |
 | <span id="uitableview-on_sorting"></span>`on_sorting` | `ui::Callback<ui::Decision(const ui::TableViewSortingArgs&)>` |  | Called with the column and the direction a header click or key is about to sort it in. Return [ui::Cancel](../core/namespace-ui.md#cancel) to keep the current order. |
@@ -200,6 +211,8 @@ A cell shows its text in [rows()](#rows) unless [set_cell_factory()](#set_cell_f
 Editing is off until set_read_only(false). Then F2, or a double-click on a cell, opens an editor in the current cell. That is a [TextBox](text-box.md#uitextbox) over a text cell, or what [set_cell_editor_factory()](#set_cell_editor_factory) builds, which is the only way to edit a template cell. Enter commits and Escape cancels. [Tab](tabs.md#uitab) and Shift+Tab commit and edit the next or previous editable cell, and the selection follows. A press elsewhere in the table, or focus leaving it, commits. [on_cell_edited()](#on_cell_edited) sees every commit and can reject it, which keeps the editor open. While editing is possible, Left and Right move the current column instead of scrolling sideways, and scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
 
 [set_group_keys()](#set_group_keys) files the rows under collapsible group header rows, the groups in the order their keys first appear. A sort orders the rows within each group. A header row toggles on a click, Space or Enter. Left collapses it and Right expands it. Selection never lands on a header row, and it stays put while the columns scroll sideways.
+
+[set_row_parents()](#set_row_parents) arranges the rows as a tree. A row with rows under it shows a chevron before its first cell, which a click toggles, and its children are indented 16 DIP further. Right expands a collapsed row, Left collapses an expanded one or goes up to its parent, and * expands everything under it. [set_row_filter()](#set_row_filter) shows only the rows it passes, with the rows above them in a tree.
 
 The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through the rows and group headers in view order and scroll the row into view. Space selects in Single and Extended mode and toggles in Multiple mode. Shift extends a range in Multiple and Extended mode, and Ctrl moves without selecting there. Row indices everywhere in this API ([selected_row()](#selected_row), [selected_rows()](#selected_rows), [on_selection_changed()](#on_selection_changed), [on_cell_edited()](#on_cell_edited)) are indices into [rows()](#rows), whatever the sort or grouping. Up from the first row moves onto the column headers that sort, resize or move, and a click on one puts the keyboard there. Left and Right move between them, Enter or the release of Space sorts, Alt+Left and Alt+Right narrow and widen the column by 8 DIP (32 with Shift), Ctrl+Shift+Left and Ctrl+Shift+Right move it one place, and Down goes back to the rows.
 
@@ -277,6 +290,14 @@ using ui::TableViewControl::GroupHeaderFactory = Callback<std::unique_ptr<Elemen
 ```
 
 Builds the content of group `group`'s header row.
+
+### RowFilter
+
+```cpp
+using ui::TableViewControl::RowFilter = Callback<bool(std::size_t row)>
+```
+
+Whether row `row`, an index into [rows()](#rows), is shown.
 
 ### TableViewControl
 
@@ -1045,6 +1066,166 @@ std::optional<std::size_t> group_at_position(std::size_t position) const
 ```
 
 The group of the row or header at view position `position`. Unset past the end or while the rows are not grouped.
+
+### set_row_filter
+
+```cpp
+void set_row_filter(RowFilter filter)
+```
+
+Sets the filter: only the rows it passes are shown, sorted and grouped, and a group none of whose rows pass has no header. Under a tree ([set_row_parents()](#set_row_parents)) a passing row keeps its parent rows, shown expanded. A selected row that stops passing leaves the selection, which raises [on_selection_changed()](#on_selection_changed). The filter is asked for every row again by [set_rows()](#set_rows) and [refresh_filter()](#refresh_filter), and for a changed row by [update_row()](#update_row) under [live_shaping()](#live_shaping). Empty, the default, shows every row.
+
+### refresh_filter
+
+```cpp
+void refresh_filter()
+```
+
+Asks the filter again about every row, after what it tests changed.
+
+### filter_enabled
+
+```cpp
+bool filter_enabled() const
+```
+
+Whether the filter applies; on by default. Off shows every row and keeps the filter, so turning it back on filters again.
+
+### set_filter_enabled
+
+```cpp
+void set_filter_enabled(bool enabled)
+```
+
+See [filter_enabled()](#filter_enabled).
+
+### row_shown_by_filter
+
+```cpp
+bool row_shown_by_filter(std::size_t row) const
+```
+
+Whether row `row` is shown by the filter: it passes, or a row under it does. True for every row without a filter, and false past the last row.
+
+### shown_row_count
+
+```cpp
+std::size_t shown_row_count() const
+```
+
+How many rows the filter shows, in or out of view, collapsed ones included.
+
+### set_row_parents
+
+```cpp
+void set_row_parents(std::vector<std::string> keys, std::vector<std::string> parent_keys)
+```
+
+Arranges the rows as a tree: one key and one parent key per row, by index into [rows()](#rows). A row whose parent key is another row's key is shown under that row, indented one step further, and that row shows a chevron that expands and collapses it. An empty parent key, or one that names no row, makes a top-level row. Where parent keys form a loop, the loop's first row in [rows()](#rows) is top-level and the others stay under it. A key shared by several rows names the first of them. A sort orders each row's children among themselves. Grouping files the top-level rows, each with the rows under it. Rows start collapsed, and a row keeps its expansion while its key is in use. Empty lists, the default, show the rows flat.
+
+### row_keys
+
+```cpp
+const std::vector<std::string>& row_keys() const
+```
+
+The keys [set_row_parents()](#set_row_parents) was given.
+
+### parent_keys
+
+```cpp
+const std::vector<std::string>& parent_keys() const
+```
+
+The parent keys [set_row_parents()](#set_row_parents) was given.
+
+### hierarchy_enabled
+
+```cpp
+bool hierarchy_enabled() const
+```
+
+Whether the keys arrange the rows as a tree; on by default. Off shows them flat and keeps the keys and every row's expansion, so turning it back on shows the same tree.
+
+### set_hierarchy_enabled
+
+```cpp
+void set_hierarchy_enabled(bool enabled)
+```
+
+See [hierarchy_enabled()](#hierarchy_enabled).
+
+### is_hierarchical
+
+```cpp
+bool is_hierarchical() const
+```
+
+Whether the rows are shown as a tree: there are keys and [hierarchy_enabled()](#hierarchy_enabled) is on.
+
+### row_depth
+
+```cpp
+std::size_t row_depth(std::size_t row) const
+```
+
+How deep row `row` sits in the tree: 0 for a top-level row, and for every row of a flat table.
+
+### parent_of_row
+
+```cpp
+std::optional<std::size_t> parent_of_row(std::size_t row) const
+```
+
+The row that row `row` is shown under. Unset for a top-level row and in a flat table.
+
+### row_has_children
+
+```cpp
+bool row_has_children(std::size_t row) const
+```
+
+Whether row `row` has rows under it that the filter shows, so it shows a chevron.
+
+### is_row_expanded
+
+```cpp
+bool is_row_expanded(std::size_t row) const
+```
+
+Whether row `row` has rows under it and shows them.
+
+### set_row_expanded
+
+```cpp
+void set_row_expanded(std::size_t row, bool expanded)
+```
+
+Expands or collapses row `row`. A keyboard cursor on a row this hides moves to `row`, and the selection stays. Does nothing for a row without children.
+
+### expand_row_subtree
+
+```cpp
+void expand_row_subtree(std::size_t row)
+```
+
+Expands row `row` and every row under it.
+
+### expand_all_rows
+
+```cpp
+void expand_all_rows()
+```
+
+Expands every row with children, and every one that gets children later.
+
+### collapse_all_rows
+
+```cpp
+void collapse_all_rows()
+```
+
+Collapses every row, and every one that gets children later.
 
 ### grid_lines_visibility
 
