@@ -9766,6 +9766,8 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     Binding<bool> size_rows_to_content {false}
     Binding<SelectionMode> selection_mode {SelectionMode::Single}
     Binding<bool> can_user_sort_columns {true}
+    std::optional<std::size_t> sort_column {}
+    TableViewSortDirection sort_direction = TableViewSortDirection::Ascending
     Binding<bool> can_user_resize_columns {true}
     Binding<bool> can_user_reorder_columns {false}
     Binding<TableViewGridLinesVisibility> grid_lines_visibility {TableViewGridLinesVisibility::All}
@@ -9775,6 +9777,11 @@ template <typename T> struct ui::TableView  [ui/collections/TableView.hpp]
     Binding<bool> grouping_enabled {true}
     Binding<bool> sticky_group_headers {true}
     Binding<bool> live_shaping {false}
+    Callback<bool(const T&)> filter {}
+    Binding<bool> filter_enabled {true}
+    Callback<std::string(const T&)> row_key {}
+    Callback<std::string(const T&)> parent_key {}
+    Binding<bool> hierarchy_enabled {true}
     Binding<Paint> alternating_row_background {}
     Style style {}
     Binding<std::optional<Thickness>> margin {}
@@ -9960,6 +9967,27 @@ class ui::TableViewControl : ui::Element, ui::SelectionProvider, ui::GridProvide
     std::optional<std::size_t> group_of_row(std::size_t row) const
     bool is_group_header(std::size_t position) const
     std::optional<std::size_t> group_at_position(std::size_t position) const
+    using ui::TableViewControl::RowFilter = Callback<bool(std::size_t row)>
+    void set_row_filter(RowFilter filter)
+    void refresh_filter()
+    bool filter_enabled() const
+    void set_filter_enabled(bool enabled)
+    bool row_shown_by_filter(std::size_t row) const
+    std::size_t shown_row_count() const
+    void set_row_parents(std::vector<std::string> keys, std::vector<std::string> parent_keys)
+    const std::vector<std::string>& row_keys() const
+    const std::vector<std::string>& parent_keys() const
+    bool hierarchy_enabled() const
+    void set_hierarchy_enabled(bool enabled)
+    bool is_hierarchical() const
+    std::size_t row_depth(std::size_t row) const
+    std::optional<std::size_t> parent_of_row(std::size_t row) const
+    bool row_has_children(std::size_t row) const
+    bool is_row_expanded(std::size_t row) const
+    void set_row_expanded(std::size_t row, bool expanded)
+    void expand_row_subtree(std::size_t row)
+    void expand_all_rows()
+    void collapse_all_rows()
     TableViewGridLinesVisibility grid_lines_visibility() const
     void set_grid_lines_visibility(TableViewGridLinesVisibility lines)
     bool alternating_rows() const

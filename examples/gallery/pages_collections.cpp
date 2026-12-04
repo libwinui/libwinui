@@ -3480,9 +3480,44 @@ ui::Spec table_value_cell(const TableItem& i)
                                                                     .vertical_alignment   = ui::Alignment::Center}}}};
 }
 
+// A file or a folder: the tree comes from each item's ID and the ID of its folder.
+struct HierarchyItem
+{
+    int         id     = 0;
+    int         parent = 0; // 0 at the top level
+    std::string name;
+    std::string kind;
+    std::string size;
+};
+
+std::vector<HierarchyItem> hierarchy_items()
+{
+    return {{1, 0, "Documents", "Folder", ""},
+            {2, 1, "Projects", "Folder", ""},
+            {3, 2, "Roadmap.docx", "Document", "24 KB"},
+            {4, 2, "Budget.xlsx", "Spreadsheet", "18 KB"},
+            {5, 1, "Notes.txt", "Text file", "2 KB"},
+            {6, 0, "Pictures", "Folder", ""},
+            {7, 6, "Vacation", "Folder", ""},
+            {8, 7, "Beach.jpg", "Image", "2.4 MB"},
+            {9, 7, "Sunset.jpg", "Image", "3.1 MB"},
+            {10, 6, "Profile.png", "Image", "640 KB"},
+            {11, 0, "Music", "Folder", ""},
+            {12, 11, "Playlist.m3u", "Playlist", "1 KB"},
+            {13, 0, "Readme.md", "Markdown file", "4 KB"}};
+}
+
+// An item's key in the tree, and its parent's: empty at the top level.
+std::string tree_key(int id)
+{
+    return id == 0 ? std::string{} : std::to_string(id);
+}
+
 // A value that a timer changes, and by how much it changed last.
 struct LiveItem
 {
+    int         id     = 0;
+    int         parent = 0; // 0 at the top level
     std::string name;
     int         value                                        = 0;
     int         change                                       = 0;
@@ -3508,6 +3543,7 @@ struct TableViewState
     ui::Property<std::string>             sorting{std::string{"Rows are in source order."}};
     ui::Property<ui::SelectionMode>       selection_mode{ui::SelectionMode::Single};
     ui::Property<bool>                    resizable{true};
+    ui::Property<bool>                    reorderable{false};
     ui::Control<ui::TableView<TableItem>> basic;
 
     std::vector<TableItem>                filter_source = table_items(12);
@@ -3526,19 +3562,23 @@ struct TableViewState
     ui::Property<std::string>             menu_status{std::string{"No menu command chosen."}};
     ui::Control<ui::TableView<TableItem>> menu_table;
 
-    ui::ObservableVector<LiveItem>       live{LiveItem{"Alpha", 72},
-                                              LiveItem{"Alpha 1", 45},
-                                              LiveItem{"Alpha 2", 88},
-                                              LiveItem{"Bravo", 31},
-                                              LiveItem{"Bravo 1", 60},
-                                              LiveItem{"Bravo 2", 12},
-                                              LiveItem{"Charlie", 54},
-                                              LiveItem{"Charlie 1", 27},
-                                              LiveItem{"Charlie 2", 66}};
+    std::string                               hierarchy_filter;
+    ui::Control<ui::TableView<HierarchyItem>> hierarchy;
+
+    ui::ObservableVector<LiveItem>       live{LiveItem{1, 0, "Alpha", 72},
+                                              LiveItem{2, 1, "Alpha 1", 45},
+                                              LiveItem{3, 1, "Alpha 2", 88},
+                                              LiveItem{4, 0, "Bravo", 31},
+                                              LiveItem{5, 4, "Bravo 1", 60},
+                                              LiveItem{6, 4, "Bravo 2", 12},
+                                              LiveItem{7, 0, "Charlie", 54},
+                                              LiveItem{8, 7, "Charlie 1", 27},
+                                              LiveItem{9, 7, "Charlie 2", 66}};
     ui::Property<bool>                   live_shaping{true};
     ui::Property<bool>                   live_grouped{false};
+    ui::Property<bool>                   live_nested{false};
+    ui::Property<bool>                   live_filtered{false};
     bool                                 live_running = true;
-    bool                                 live_sorted  = false;
     std::uint32_t                        live_seed    = 12345;
     ui::Subscription                     live_timer;
     ui::Control<ui::TableView<LiveItem>> live_table;
@@ -3557,31 +3597,26 @@ ui::Spec table_view_page(Context& context)
         {
             using namespace std::chrono_literals;
             // Every second three values move by up to 15 either way, within 0 to 100.
-            s.live_timer = context.window
-                               .every(1s,
-                                      [&s]
-                                      {
-                                          if (!s.live_sorted && s.live_table != nullptr)
-                                          {
-                                              s.live_sorted = s.live_table->sort_by_column(1, ui::TableViewSortDirection::Descending);
-                                          }
-                                          if (!s.live_running)
-                                          {
-                                              return;
-                                          }
-                                          for (int n = 0; n < 3; ++n)
-                                          {
-                                              s.live_seed          = s.live_seed * 1664525u + 1013904223u;
-                                              const std::size_t at = (s.live_seed >> 8) % s.live.size();
-                                              s.live_seed          = s.live_seed * 1664525u + 1013904223u;
-                                              const int delta      = static_cast<int>((s.live_seed >> 8) % 31) - 15;
-                                              LiveItem  item       = s.live[at];
-                                              const int value      = std::clamp(item.value + delta, 0, 100);
-                                              item.change          = value - item.value;
-                                              item.value           = value;
-                                              s.live.replace(at, std::move(item));
-                                          }
-                                      });
+            s.live_timer = context.window.every(1s,
+                                                [&s]
+                                                {
+                                                    if (!s.live_running)
+                                                    {
+                                                        return;
+                                                    }
+                                                    for (int n = 0; n < 3; ++n)
+                                                    {
+                                                        s.live_seed          = s.live_seed * 1664525u + 1013904223u;
+                                                        const std::size_t at = (s.live_seed >> 8) % s.live.size();
+                                                        s.live_seed          = s.live_seed * 1664525u + 1013904223u;
+                                                        const int delta = static_cast<int>((s.live_seed >> 8) % 31) - 15;
+                                                        LiveItem  item  = s.live[at];
+                                                        const int value = std::clamp(item.value + delta, 0, 100);
+                                                        item.change     = value - item.value;
+                                                        item.value      = value;
+                                                        s.live.replace(at, std::move(item));
+                                                    }
+                                                });
 
             return examples({
                 example({
@@ -3596,6 +3631,7 @@ ui::Spec table_view_page(Context& context)
                         };
                         ui::Property<ui::SelectionMode> mode{ui::SelectionMode::Single};
                         ui::Property<bool>                       resizable{true};
+                        ui::Property<bool>                       reorderable{false};
                         ui::Property<std::string>                sorting{std::string{"Rows are in source order."}};
                         ui::Control<ui::TableView<TableItem>>    table;
 
@@ -3624,10 +3660,12 @@ ui::Spec table_view_page(Context& context)
                                  .sort_cycle = ui::TableViewSortCycle::DescendingAscendingNone,
                                  .compare    = [](const TableItem& a, const TableItem& b) { return a.value <=> b.value; }},
                             },
-                            .selected_row            = 0,
-                            .selection_mode          = mode,
-                            .can_user_resize_columns = resizable,
-                            .height                  = 280,
+                            .selected_row             = 0,
+                            .selection_mode           = mode,
+                            .can_user_resize_columns  = resizable,
+                            // Drag a header, or press Ctrl+Shift+Left or Right on it, to move its column.
+                            .can_user_reorder_columns = reorderable,
+                            .height                   = 280,
                             .max_width               = 480,
                             .horizontal_alignment    = ui::Alignment::Leading,
                             .on_sorted = [&](const ui::TableViewSortedArgs& args)
@@ -3671,6 +3709,10 @@ ui::Spec table_view_page(Context& context)
                                           .checked     = s.resizable,
                                           .checked_text  = "Enabled",
                                           .unchecked_text     = "Disabled"},
+                         ui::ToggleSwitch{.header         = "Column reordering",
+                                          .checked        = s.reorderable,
+                                          .checked_text   = "Enabled",
+                                          .unchecked_text = "Disabled"},
                          ui::ToggleSwitch{.header             = "First column",
                                           .checked            = true,
                                           .checked_text       = "Frozen",
@@ -3695,7 +3737,8 @@ ui::Spec table_view_page(Context& context)
                                           }}},
                         12.0f),
                     .controls = {ui::Text{.text = "Bind a collection to items and define its columns. Select a header to sort or a row to "
-                                                  "select it. Drag a header's edge to resize. Freeze the first column and scroll "
+                                                  "select it. Drag a header's edge to resize. Turn on column reordering and drag a "
+                                                  "header to move its column. Freeze the first column and scroll "
                                                   "horizontally to keep ID visible, or freeze the last one to keep Value in view.",
                                           .wrapping = ui::TextWrapping::Wrap},
                                  ui::TableView<TableItem>{
@@ -3719,9 +3762,10 @@ ui::Spec table_view_page(Context& context)
                                                   .text       = table_text(TableField::Value),
                                                   .sort_cycle = ui::TableViewSortCycle::DescendingAscendingNone,
                                                   .compare = [](const TableItem& a, const TableItem& b) { return a.value <=> b.value; }}},
-                                     .selected_row            = 0,
-                                     .selection_mode          = s.selection_mode,
-                                     .can_user_resize_columns = s.resizable,
+                                     .selected_row             = 0,
+                                     .selection_mode           = s.selection_mode,
+                                     .can_user_resize_columns  = s.resizable,
+                                     .can_user_reorder_columns = s.reorderable,
                                      .height                  = 280.0f,
                                      .max_width               = 480.0f,
                                      .horizontal_alignment    = ui::Alignment::Leading,
@@ -3853,6 +3897,110 @@ ui::Spec table_view_page(Context& context)
                                                           .accessibility = {.name = "Filtered and grouped items"},
                                                           .control       = s.grouping,
                                                           .empty_content = ui::Text{.text = "No items match the filter.", .margin = ui::Thickness{24.0f}}}},
+                }),
+                example({
+                    .title    = "Showing hierarchical rows",
+                    .code     = R"cpp(
+                        using ui::operator""_fr;
+                        struct HierarchyItem
+                        {
+                            int         id     = 0;
+                            int         parent = 0; // 0 at the top level
+                            std::string name;
+                            std::string kind;
+                            std::string size;
+                        };
+                        std::string                               filter;
+                        ui::Control<ui::TableView<HierarchyItem>> table;
+                        // An item's key in the tree, and its parent's: empty at the top level.
+                        const auto key = [](int id) { return id == 0 ? std::string{} : std::to_string(id); };
+
+                        ui::TableView<HierarchyItem>{
+                            .items   = load_files(),
+                            .columns = {
+                                // min_width leaves room for the indent of nested rows.
+                                {.header = "Name", .width = 1_fr, .text = [](const HierarchyItem& i) { return i.name; }, .min_width = 200.0f},
+                                {.header = "Type", .width = 130.0f, .text = [](const HierarchyItem& i) { return i.kind; }},
+                                {.header = "Size", .width = 90.0f, .text = [](const HierarchyItem& i) { return i.size; }},
+                            },
+                            .can_user_sort_columns   = false,
+                            .can_user_resize_columns = false,
+                            .grid_lines_visibility   = ui::TableViewGridLinesVisibility::Horizontal,
+                            // A matching row keeps the rows above it, shown expanded.
+                            .filter     = [&](const HierarchyItem& i) { return filter.empty() || contains(i.name, filter); },
+                            .row_key    = [=](const HierarchyItem& i) { return key(i.id); },
+                            .parent_key = [=](const HierarchyItem& i) { return key(i.parent); },
+                            .height     = 320,
+                            .max_width  = 480,
+                            .control    = table,
+                            .empty_content = ui::Text{.text = "No files or folders match the filter.", .margin = ui::Thickness{24}},
+                        }
+
+                        // The Filter by name box, and the two buttons.
+                        filter = text;
+                        table->refresh_filter();
+                        table->expand_all_rows();
+                        table->collapse_all_rows();
+                    )cpp",
+                    .stacked  = true,
+                    .options  = options_panel(
+                        240.0f,
+                        {ui::TextBox{.header           = "Filter by name",
+                                     .placeholder_text = "Try jpg or Notes",
+                                     .on_text_changed  = [&s](const std::string& raw)
+                                     {
+                                         const auto first   = raw.find_first_not_of(' ');
+                                         s.hierarchy_filter = first == std::string::npos
+                                                                  ? std::string{}
+                                                                  : raw.substr(first, raw.find_last_not_of(' ') - first + 1);
+                                         if (s.hierarchy != nullptr)
+                                         {
+                                             s.hierarchy->refresh_filter();
+                                         }
+                                     }},
+                         ui::Button{.text     = "Expand all rows",
+                                    .on_click = [&s]
+                                    {
+                                        if (s.hierarchy != nullptr)
+                                        {
+                                            s.hierarchy->expand_all_rows();
+                                        }
+                                    }},
+                         ui::Button{.text     = "Collapse all rows",
+                                    .on_click = [&s]
+                                    {
+                                        if (s.hierarchy != nullptr)
+                                        {
+                                            s.hierarchy->collapse_all_rows();
+                                        }
+                                    }}},
+                        12.0f),
+                    .controls = {ui::Text{.text = "Show a flat collection as nested rows by giving each item a key and the key of "
+                                                  "its parent. Expand a row with its chevron or the Right arrow key. Left "
+                                                  "collapses it, and * expands everything under the row.",
+                                          .wrapping = ui::TextWrapping::Wrap},
+                                 ui::TableView<HierarchyItem>{
+                                     .items   = hierarchy_items(),
+                                     .columns = {{.header    = "Name",
+                                                  .width     = 1_fr,
+                                                  .text      = [](const HierarchyItem& i) { return i.name; },
+                                                  .min_width = 200.0f},
+                                                 {.header = "Type", .width = 130.0f, .text = [](const HierarchyItem& i) { return i.kind; }},
+                                                 {.header = "Size", .width = 90.0f, .text = [](const HierarchyItem& i) { return i.size; }}},
+                                     .can_user_sort_columns   = false,
+                                     .can_user_resize_columns = false,
+                                     .grid_lines_visibility   = ui::TableViewGridLinesVisibility::Horizontal,
+                                     .filter                  = [&s](const HierarchyItem& i)
+                                     { return s.hierarchy_filter.empty() || contains_folded(i.name, s.hierarchy_filter); },
+                                     .row_key              = [](const HierarchyItem& i) { return tree_key(i.id); },
+                                     .parent_key           = [](const HierarchyItem& i) { return tree_key(i.parent); },
+                                     .height               = 320.0f,
+                                     .max_width            = 480.0f,
+                                     .horizontal_alignment = ui::Alignment::Leading,
+                                     .accessibility        = {.name = "Folders and files"},
+                                     .control              = s.hierarchy,
+                                     .empty_content        = ui::Text{.text   = "No files or folders match the filter.",
+                                                                      .margin = ui::Thickness{24.0f}}}},
                 }),
                 example({
                     .title    = "Customizing cells with templates",
@@ -4215,6 +4363,9 @@ ui::Spec table_view_page(Context& context)
                         using ui::operator""_fr;
                         ui::ObservableVector<LiveItem>       items{load_live_items()};
                         ui::Property<bool>                   live_shaping{true};
+                        ui::Property<bool>                   grouped{false};
+                        ui::Property<bool>                   nested{false};
+                        ui::Property<bool>                   filtered{false};
                         ui::Control<ui::TableView<LiveItem>> table;
 
                         ui::TableView<LiveItem>{
@@ -4230,22 +4381,46 @@ ui::Spec table_view_page(Context& context)
                                  .text    = [](const LiveItem& i) { return change_text(i.change); },
                                  .compare = [](const LiveItem& a, const LiveItem& b) { return a.change <=> b.change; }},
                             },
-                            .live_shaping  = live_shaping,
-                            .accessibility = {.name = "Live values"},
-                            .control       = table,
+                            // Opens with the largest values first.
+                            .sort_column      = std::size_t{1},
+                            .sort_direction   = ui::TableViewSortDirection::Descending,
+                            // Grouping files only the top-level rows; each keeps its nested rows.
+                            .group_by         = [](const LiveItem& i) { return trend(i); },
+                            .grouping_enabled = grouped,
+                            .live_shaping     = live_shaping,
+                            .filter           = [](const LiveItem& i) { return i.value >= 50; },
+                            .filter_enabled   = filtered,
+                            .row_key          = [](const LiveItem& i) { return std::to_string(i.id); },
+                            .parent_key = [](const LiveItem& i) { return i.parent == 0 ? std::string{} : std::to_string(i.parent); },
+                            .hierarchy_enabled = nested,
+                            .accessibility     = {.name = "Live values"},
+                            .control           = table,
+                            .empty_content     = ui::Text{.text = "No values of 50 or more right now.", .margin = ui::Thickness{24}},
                         }
 
                         // Every second, a few values change in place.
                         timer = window.every(1s, [&] { items.replace(at, changed(items[at])); });
-                        table->sort_by_column(1, ui::TableViewSortDirection::Descending);
+                        // The Shaping dropdown.
+                        grouped = index == 1 || index == 3;
+                        nested  = index >= 2;
+                        table->expand_all_rows();
                     )cpp",
                     .stacked  = true,
                     .options  = options_panel(
                         240.0f,
                         {ui::ComboBox{.header               = "Shaping",
-                                      .items                = {"Flat", "Grouped by trend"},
+                                      .items                = {"Flat", "Grouped by trend", "Hierarchy", "Grouped hierarchy"},
                                       .selected_index       = 0,
-                                      .on_selection_changed = [&s](std::optional<std::size_t> i) { s.live_grouped = i.value_or(0) == 1; }},
+                                      .on_selection_changed = [&s](std::optional<std::size_t> i)
+                                      {
+                                          const std::size_t mode = i.value_or(0);
+                                          s.live_grouped         = mode == 1 || mode == 3;
+                                          s.live_nested          = mode >= 2;
+                                          if (mode >= 2 && s.live_table != nullptr)
+                                          {
+                                              s.live_table->expand_all_rows();
+                                          }
+                                      }},
                          ui::ToggleSwitch{.header             = "Updates",
                                           .checked            = true,
                                           .checked_text       = "Every second",
@@ -4254,12 +4429,18 @@ ui::Spec table_view_page(Context& context)
                          ui::ToggleSwitch{.header         = "Live shaping",
                                           .checked        = s.live_shaping,
                                           .checked_text   = "Rows move as values change",
-                                          .unchecked_text = "Rows stay in place"}},
+                                          .unchecked_text = "Only group and filter changes move rows"},
+                         ui::ToggleSwitch{.header         = "Filter",
+                                          .checked        = s.live_filtered,
+                                          .checked_text   = "Values of 50 or more",
+                                          .unchecked_text = "All rows"}},
                         12.0f),
                     .controls = {
-                        ui::Text{.text     = "A timer changes a few values every second. With live shaping on, each change re-applies the "
-                                             "sort and the grouping: rows move and switch trend groups, and the selected row stays "
-                                             "selected.",
+                        ui::Text{.text     = "A timer changes a few values every second. With live shaping on, each change applies the "
+                                             "sort, the filter, the grouping and the tree again. Rows move, switch trend groups and "
+                                             "stay under their parent, and the selected row stays selected. With it off, a row keeps "
+                                             "its place until the filter starts or stops showing it or, while grouped, its trend "
+                                             "changes. Then all rows are sorted again.",
                                  .wrapping = ui::TextWrapping::Wrap},
                         ui::TableView<LiveItem>{
                             .items   = s.live,
@@ -4275,14 +4456,23 @@ ui::Spec table_view_page(Context& context)
                                          .width   = 110.0f,
                                          .text    = [](const LiveItem& i) { return live_change_text(i.change); },
                                          .compare = [](const LiveItem& a, const LiveItem& b) { return a.change <=> b.change; }}},
+                            .sort_column          = std::size_t{1},
+                            .sort_direction       = ui::TableViewSortDirection::Descending,
                             .group_by             = [](const LiveItem& i) { return live_trend(i); },
                             .grouping_enabled     = s.live_grouped,
                             .live_shaping         = s.live_shaping,
+                            .filter               = [](const LiveItem& i) { return i.value >= 50; },
+                            .filter_enabled       = s.live_filtered,
+                            .row_key              = [](const LiveItem& i) { return tree_key(i.id); },
+                            .parent_key           = [](const LiveItem& i) { return tree_key(i.parent); },
+                            .hierarchy_enabled    = s.live_nested,
                             .height               = 340.0f,
                             .max_width            = 480.0f,
                             .horizontal_alignment = ui::Alignment::Leading,
                             .accessibility        = {.name = "Live values"},
-                            .control              = s.live_table}},
+                            .control              = s.live_table,
+                            .empty_content        = ui::Text{.text   = "No values of 50 or more right now.",
+                                                             .margin = ui::Thickness{24.0f}}}},
                 }),
                 example({
                     .title    = "An advanced TableView",

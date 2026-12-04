@@ -38,6 +38,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -116,6 +117,9 @@ constexpr float HeaderKeyResizeStep       = 8.0f;
 constexpr float HeaderKeyResizeShiftSteps = 4.0f;
 
 constexpr float GroupChevronGlyphSize = 12.0f;
+// A tree row's chevron gutter before its first cell, and how much further each level is indented.
+constexpr float TreeExpanderSize = 24.0f;
+constexpr float TreeIndentStep   = 16.0f;
 // ChevronDown while expanded, ChevronRight while collapsed.
 constexpr IconGlyph GroupExpandedGlyph{0xE70D};
 constexpr IconGlyph GroupCollapsedGlyph{0xE76C};
@@ -586,7 +590,8 @@ public:
     {
         return header() ? AutomationRole::Group : AutomationRole::DataItem;
     }
-    // A group header expands and collapses its group, a data row is selected.
+    // A group header expands and collapses its group, a data row is selected, and a tree row with
+    // rows under it expands and collapses too.
     void automation_providers(AutomationProviders& out) override
     {
         if (header())
@@ -596,6 +601,10 @@ public:
         else
         {
             out.selection_item = this;
+            if (owner_->row_has_children(row()))
+            {
+                out.expand_collapse = this;
+            }
         }
     }
     [[nodiscard]] bool item_selected() const override
@@ -640,15 +649,24 @@ public:
     }
     [[nodiscard]] bool expanded_state() const override
     {
-        return header() && owner_->is_group_expanded(owner_->position_group(position_));
+        return header() ? owner_->is_group_expanded(owner_->position_group(position_)) : owner_->is_row_expanded(row());
     }
     bool set_expanded_state(bool expanded) override
     {
-        if (!header() || !owner_->is_enabled())
+        if (!owner_->is_enabled())
         {
             return false;
         }
-        owner_->set_group_expanded(owner_->position_group(position_), expanded); // may rebuild this row
+        if (header())
+        {
+            owner_->set_group_expanded(owner_->position_group(position_), expanded); // may rebuild this row
+            return true;
+        }
+        if (!owner_->row_has_children(row()))
+        {
+            return false;
+        }
+        owner_->set_row_expanded(row(), expanded); // may rebuild this row
         return true;
     }
     void automation_children(std::vector<Element*>& out) const override
@@ -854,13 +872,27 @@ protected:
             {
                 return;
             }
-            const Thickness padding = owner_->lead_padding(c, base_padding, theme);
+            const Thickness padding = owner_->lead_padding(c, base_padding, theme, row);
             const float     left    = bounds().left() + owner_->column_left(c);
             const float     width   = owner_->column_actual_width(c);
             const Rect      cell{left, bounds().top(), width, bounds().height};
-            const Element*  content = editing && c == owner_->edit_column_                ? owner_->editor_.get()
-                                      : realized != nullptr && c < realized->cells.size() ? realized->cells[c].get()
-                                                                                          : nullptr;
+            if (c == owner_->lead_column() && owner_->row_has_children(row))
+            {
+                // The tree row's chevron, in the gutter before its first cell.
+                const bool expanded = owner_->is_row_expanded(row);
+                renderer.push_clip(cell);
+                draw_disclosure(renderer,
+                                theme,
+                                expanded ? GroupExpandedGlyph : GroupCollapsedGlyph,
+                                expanded ? ArrowDirection::Down : ArrowDirection::Right,
+                                owner_->tree_gutter(row, bounds(), theme),
+                                text_color,
+                                GroupChevronGlyphSize);
+                renderer.pop_clip();
+            }
+            const Element* content = editing && c == owner_->edit_column_                ? owner_->editor_.get()
+                                     : realized != nullptr && c < realized->cells.size() ? realized->cells[c].get()
+                                                                                         : nullptr;
             if (content != nullptr)
             {
                 renderer.push_clip(cell);
@@ -908,6 +940,14 @@ protected:
                 }
                 break;
             case PointerAction::Down:
+                if (e.button == PointerButton::Left && !header() && owner_->row_has_children(row()) &&
+                    on_chevron(e.position))
+                {
+                    // The chevron toggles on the release and leaves the selection alone.
+                    gutter_pressed_ = true;
+                    handled         = true;
+                    break;
+                }
                 if (e.button == PointerButton::Left && bounds().contains(e.position))
                 {
                     pressed_ = true;
@@ -923,6 +963,14 @@ protected:
                 }
                 break;
             case PointerAction::Up:
+                if (e.button == PointerButton::Left && std::exchange(gutter_pressed_, false))
+                {
+                    if (on_chevron(e.position))
+                    {
+                        owner_->toggle_row(row()); // the last thing this row does: it may be rebuilt
+                    }
+                    return true;
+                }
                 if (e.button == PointerButton::Left)
                 {
                     const bool clicked = pressed_ && bounds().contains(e.position);
@@ -949,6 +997,7 @@ protected:
                 }
                 break;
             case PointerAction::Leave:
+                gutter_pressed_ = false;
                 if (hovered_ || pressed_)
                 {
                     hovered_ = false;
@@ -1011,7 +1060,7 @@ protected:
         for (std::size_t c = 0; c < columns.size(); ++c)
         {
             const std::string& text    = c < cells.size() ? cells[c] : EmptyText;
-            const Thickness    padding = owner_->lead_padding(c, base_padding, context.theme);
+            const Thickness    padding = owner_->lead_padding(c, base_padding, context.theme, row());
             const float        room    = std::max(0.0f, owner_->column_actual_width(c) - padding.horizontal());
             if (to_content)
             {
@@ -1036,7 +1085,7 @@ protected:
                 if (realized->cells[c])
                 {
                     const float width = template_rect(Rect{0.0f, 0.0f, owner_->column_actual_width(c), 0.0f},
-                                                      owner_->lead_padding(c, base_padding, context.theme),
+                                                      owner_->lead_padding(c, base_padding, context.theme, row()),
                                                       context.theme)
                                             .width;
                     size.height       = std::max(size.height,
@@ -1079,7 +1128,7 @@ protected:
                 if (realized->cells[c])
                 {
                     realized->cells[c]->arrange(
-                        template_rect(cell_rect(c), owner_->lead_padding(c, padding, context.theme), context.theme));
+                        template_rect(cell_rect(c), owner_->lead_padding(c, padding, context.theme, row()), context.theme));
                 }
             }
         }
@@ -1259,12 +1308,21 @@ private:
 
     static inline const std::vector<std::string> EmptyRow;
 
+    // Whether `p` is on this tree row's chevron where it shows: in the lead cell, and out from
+    // under the frozen columns. A deep indent pushes the chevron past the cell, where it is clipped.
+    [[nodiscard]] bool on_chevron(Point p) const
+    {
+        return owner_->theme_ != nullptr && owner_->column_at(p.x) == owner_->lead_column() &&
+               owner_->tree_gutter(row(), bounds(), *owner_->theme_).contains(p);
+    }
+
     TableViewControl*                owner_;
     std::size_t                      position_;
-    bool                             hovered_ = false;
-    bool                             pressed_ = false;
-    bool                             shift_   = false;
-    bool                             ctrl_    = false;
+    bool                             hovered_        = false;
+    bool                             pressed_        = false;
+    bool                             gutter_pressed_ = false;
+    bool                             shift_          = false;
+    bool                             ctrl_           = false;
     mutable std::vector<std::string> display_; // each cell's text, trimmed to its column
     mutable std::size_t              display_row_ = detail::NoIndex;
     // A group header's key, trimmed, and its count, with their widths.
@@ -1350,16 +1408,17 @@ void TableViewControl::replace_rows(std::vector<std::vector<std::string>> rows,
     {
         (void)close_edit(false);
     }
-    const std::size_t cursor = carried(cursor_);
-    const std::size_t anchor = carried(anchor_);
+    std::size_t cursor = carried(cursor_);
+    std::size_t anchor = carried(anchor_);
     clear_cells();
     if (!follow)
     {
         release_star_holds(); // a new collection
     }
     rows_ = std::move(rows);
+    run_filter();
     apply_sort();
-    std::erase_if(selected, [this](std::size_t row) { return row >= rows_.size(); });
+    std::erase_if(selected, [this](std::size_t row) { return !row_shown_by_filter(row); });
     std::ranges::sort(selected);
     selected.erase(std::ranges::unique(selected).begin(), selected.end());
     if (selection_mode_ == SelectionMode::None)
@@ -1370,6 +1429,8 @@ void TableViewControl::replace_rows(std::vector<std::vector<std::string>> rows,
     {
         selected.resize(1);
     }
+    cursor             = row_shown_by_filter(cursor) ? cursor : detail::NoIndex;
+    anchor             = row_shown_by_filter(anchor) ? anchor : detail::NoIndex;
     const bool changed = selected != selection_;
     selection_         = std::move(selected);
     cursor_            = cursor != detail::NoIndex ? cursor : selection_.empty() ? detail::NoIndex : selection_.front();
@@ -1699,14 +1760,26 @@ void TableViewControl::update_row(std::size_t row, std::vector<std::string> cell
         group_keys_[row] = std::move(*group_key);
         reshape          = reshape || grouping_enabled_; // a key only places a row while grouped
     }
+    // Live shaping asks the filter about the row again.
+    bool refiltered = false;
+    if (live_shaping_ && editor_ == nullptr && filter_enabled_ && row_filter_ && row < passes_.size())
+    {
+        const unsigned char passes = row_filter_(row) ? 1 : 0;
+        refiltered                 = passes != passes_[row];
+        passes_[row]               = passes;
+    }
     if (reshape)
     {
-        // The row moves to where the sort and the grouping put it now; the selection stays on it.
-        apply_sort();
-        refresh_rows();
+        // The row moves to where the sort, the filter and the grouping put it now; the selection
+        // stays on it while it shows.
+        reshape_rows();
         if (cursor_ != detail::NoIndex && cursor_ == row)
         {
             scroll_into_view(row_position(row));
+        }
+        if (refiltered)
+        {
+            drop_hidden_selection();
         }
     }
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
@@ -2581,10 +2654,20 @@ float TableViewControl::trailing_frozen_width() const
     return width;
 }
 
-Thickness TableViewControl::lead_padding(std::size_t column, Thickness padding, const Theme& theme) const
+Thickness TableViewControl::lead_padding(std::size_t column, Thickness padding, const Theme& theme, std::size_t row) const
 {
+    if (column != lead_column())
+    {
+        return padding;
+    }
+    // A tree row's first cell starts past its indent and its chevron.
+    if (row != detail::NoIndex && !parent_.empty())
+    {
+        padding.left += tree_indent(row, theme) + TreeExpanderSize;
+        return padding;
+    }
     // Under grouping the first column's content lines up with the group keys.
-    if (column == lead_column() && !groups_.empty() && fluent_metrics(theme))
+    if (!groups_.empty() && fluent_metrics(theme))
     {
         const GroupHeaderMetrics metrics = group_metrics(theme);
         padding.left                     = metrics.left + metrics.gutter + metrics.key_gap;
@@ -2887,20 +2970,141 @@ void TableViewControl::apply_sort()
                                  });
     }
 
+    const std::size_t n = rows_.size();
+    if (passes_.size() != n)
+    {
+        run_filter();
+    }
+    const bool filtered = filter_enabled_ && row_filter_;
+
+    // The tree: each row's parent, with a chain that loops back cut at the row, and its depth.
+    parent_.clear();
+    depth_.assign(n, 0);
+    has_children_.assign(n, 0);
+    context_.assign(n, 0);
+    if (hierarchy_enabled_ && !row_keys_.empty() && n > 0)
+    {
+        std::unordered_map<std::string_view, std::size_t> by_key;
+        for (std::size_t r = 0; r < n && r < row_keys_.size(); ++r)
+        {
+            if (!row_keys_[r].empty())
+            {
+                by_key.try_emplace(row_keys_[r], r);
+            }
+        }
+        parent_.assign(n, detail::NoIndex);
+        for (std::size_t r = 0; r < n && r < parent_keys_.size(); ++r)
+        {
+            if (const auto it = by_key.find(parent_keys_[r]);
+                !parent_keys_[r].empty() && it != by_key.end() && it->second != r)
+            {
+                parent_[r] = it->second;
+            }
+        }
+        std::vector<std::size_t> seen(n, detail::NoIndex);
+        for (std::size_t r = 0; r < n; ++r)
+        {
+            for (std::size_t up = parent_[r]; up != detail::NoIndex && seen[up] != r; up = parent_[up])
+            {
+                if (up == r)
+                {
+                    parent_[r] = detail::NoIndex; // the chain came back: a top-level row
+                    break;
+                }
+                seen[up] = r;
+            }
+        }
+        for (std::size_t r = 0; r < n; ++r)
+        {
+            for (std::size_t up = parent_[r]; up != detail::NoIndex; up = parent_[up])
+            {
+                ++depth_[r];
+            }
+        }
+    }
+    const bool tree = !parent_.empty();
+
+    // What the filter shows: the passing rows and, in a tree, the rows above them.
+    kept_.assign(n, filtered ? 0 : 1);
+    if (filtered)
+    {
+        for (std::size_t r = 0; r < n; ++r)
+        {
+            if (passes_[r] == 0)
+            {
+                continue;
+            }
+            kept_[r] = 1;
+            for (std::size_t up = tree ? parent_[r] : detail::NoIndex;
+                 up != detail::NoIndex && context_[up] == 0 && passes_[up] == 0;
+                 up = parent_[up])
+            {
+                kept_[up]    = 1;
+                context_[up] = 1;
+            }
+        }
+    }
+    kept_count_ = static_cast<std::size_t>(std::ranges::count(kept_, 1));
+
+    // Each shown row's children in sort order, then the shown order: a row, then while it is
+    // expanded the rows under it.
+    std::vector<std::size_t>              tops;
+    std::vector<std::vector<std::size_t>> children(tree ? n : 0);
+    for (const std::size_t r : sorted)
+    {
+        if (kept_[r] == 0)
+        {
+            continue;
+        }
+        if (tree && parent_[r] != detail::NoIndex)
+        {
+            children[parent_[r]].push_back(r);
+            has_children_[parent_[r]] = 1;
+        }
+        else
+        {
+            tops.push_back(r);
+        }
+    }
+    const auto unfold = [&](std::size_t top, std::vector<std::size_t>& out)
+    {
+        std::vector<std::size_t> stack{top};
+        while (!stack.empty())
+        {
+            const std::size_t r = stack.back();
+            stack.pop_back();
+            out.push_back(r);
+            if (tree && has_children_[r] != 0 && row_expanded(r))
+            {
+                stack.insert(stack.end(), children[r].rbegin(), children[r].rend());
+            }
+        }
+    };
+
     retire_group_headers(); // built for the groups that are about to go
     groups_.clear();
     row_group_.clear();
     position_group_.clear();
-    if (!grouping_enabled_ || group_keys_.empty() || rows_.empty())
+    if (!grouping_enabled_ || group_keys_.empty() || kept_count_ == 0)
     {
-        order_ = std::move(sorted);
+        order_.clear();
+        order_.reserve(kept_count_);
+        for (const std::size_t top : tops)
+        {
+            unfold(top, order_);
+        }
     }
     else
     {
+        // The top-level rows are filed by their keys, and the rows under them follow.
         std::unordered_map<std::string, std::size_t> index;
-        row_group_.assign(rows_.size(), detail::NoIndex);
-        for (std::size_t r = 0; r < rows_.size(); ++r)
+        row_group_.assign(n, detail::NoIndex);
+        for (std::size_t r = 0; r < n; ++r)
         {
+            if (kept_[r] == 0 || (tree && parent_[r] != detail::NoIndex))
+            {
+                continue;
+            }
             const std::string& key = r < group_keys_.size() ? group_keys_[r] : EmptyText;
             const auto [it, added] = index.try_emplace(key, groups_.size());
             if (added)
@@ -2908,15 +3112,27 @@ void TableViewControl::apply_sort()
                 groups_.push_back(Group{.key = key, .expanded = std::ranges::find(collapsed_, key) == collapsed_.end()});
             }
             row_group_[r] = it->second;
-            ++groups_[it->second].count;
+        }
+        for (std::size_t r = 0; r < n; ++r)
+        {
+            std::size_t top = r;
+            while (tree && parent_[top] != detail::NoIndex)
+            {
+                top = parent_[top];
+            }
+            if (kept_[r] != 0)
+            {
+                row_group_[r] = row_group_[top];
+                ++groups_[row_group_[r]].count;
+            }
         }
         std::vector<std::vector<std::size_t>> members(groups_.size());
-        for (const std::size_t r : sorted)
+        for (const std::size_t top : tops)
         {
-            members[row_group_[r]].push_back(r);
+            unfold(top, members[row_group_[top]]);
         }
         order_.clear();
-        order_.reserve(rows_.size() + groups_.size());
+        order_.reserve(kept_count_ + groups_.size());
         for (std::size_t g = 0; g < groups_.size(); ++g)
         {
             groups_[g].header = order_.size();
@@ -2944,6 +3160,265 @@ void TableViewControl::apply_sort()
     {
         cursor_header_ = detail::NoIndex;
     }
+}
+
+// ---- filtering ----
+
+void TableViewControl::run_filter()
+{
+    passes_.assign(rows_.size(), 1);
+    if (filter_enabled_ && row_filter_)
+    {
+        for (std::size_t r = 0; r < rows_.size(); ++r)
+        {
+            passes_[r] = row_filter_(r) ? 1 : 0;
+        }
+    }
+}
+
+void TableViewControl::drop_hidden_selection()
+{
+    if (cursor_ != detail::NoIndex && !row_shown_by_filter(cursor_))
+    {
+        cursor_ = detail::NoIndex;
+    }
+    if (anchor_ != detail::NoIndex && !row_shown_by_filter(anchor_))
+    {
+        anchor_ = detail::NoIndex;
+    }
+    std::vector<std::size_t> rows = selection_;
+    std::erase_if(rows, [this](std::size_t row) { return !row_shown_by_filter(row); });
+    replace_selection(std::move(rows));
+}
+
+void TableViewControl::set_row_filter(RowFilter filter)
+{
+    if (editor_ != nullptr && !commit_edit())
+    {
+        (void)cancel_edit();
+    }
+    row_filter_ = std::move(filter);
+    refresh_filter();
+}
+
+void TableViewControl::refresh_filter()
+{
+    if (editor_ != nullptr && !commit_edit())
+    {
+        (void)cancel_edit();
+    }
+    context_collapsed_.clear(); // the rows a new filter keeps for context show expanded
+    run_filter();
+    reshape_rows();
+    drop_hidden_selection();
+}
+
+void TableViewControl::set_filter_enabled(bool enabled)
+{
+    if (filter_enabled_ == enabled)
+    {
+        return;
+    }
+    filter_enabled_ = enabled;
+    refresh_filter();
+}
+
+// ---- tree ----
+
+void TableViewControl::set_row_parents(std::vector<std::string> keys, std::vector<std::string> parent_keys)
+{
+    row_keys_    = std::move(keys);
+    parent_keys_ = std::move(parent_keys);
+    // The expansion of a key no row has any more is forgotten.
+    const std::unordered_set<std::string> used(row_keys_.begin(), row_keys_.end());
+    std::erase_if(expansion_flips_, [&](const std::string& key) { return !used.contains(key); });
+    std::erase_if(context_collapsed_, [&](const std::string& key) { return !used.contains(key); });
+    cursor_header_ = detail::NoIndex;
+    reshape_rows();
+}
+
+void TableViewControl::set_hierarchy_enabled(bool enabled)
+{
+    if (hierarchy_enabled_ == enabled)
+    {
+        return;
+    }
+    hierarchy_enabled_ = enabled;
+    cursor_header_     = detail::NoIndex;
+    reshape_rows();
+}
+
+bool TableViewControl::row_expanded(std::size_t row) const
+{
+    const std::string& key = row < row_keys_.size() ? row_keys_[row] : EmptyText;
+    if (row < context_.size() && context_[row] != 0)
+    {
+        return !context_collapsed_.contains(key);
+    }
+    return rows_expanded_default_ != expansion_flips_.contains(key);
+}
+
+bool TableViewControl::is_row_expanded(std::size_t row) const
+{
+    return row_has_children(row) && row_expanded(row);
+}
+
+void TableViewControl::set_row_expanded(std::size_t row, bool expanded)
+{
+    if (!row_has_children(row) || row_expanded(row) == expanded)
+    {
+        return;
+    }
+    const std::string& key = row_keys_[row];
+    if (context_[row] != 0)
+    {
+        if (expanded)
+        {
+            context_collapsed_.erase(key);
+        }
+        else
+        {
+            context_collapsed_.insert(key);
+        }
+    }
+    else if (expanded != rows_expanded_default_)
+    {
+        expansion_flips_.insert(key);
+    }
+    else
+    {
+        expansion_flips_.erase(key);
+    }
+    if (!expanded)
+    {
+        const auto under = [this, row](std::size_t r)
+        {
+            for (std::size_t up = r < parent_.size() ? parent_[r] : detail::NoIndex; up != detail::NoIndex;
+                 up             = parent_[up])
+            {
+                if (up == row)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // An edit over a row about to be hidden closes first, and a cursor there moves up to `row`.
+        if (editor_ != nullptr && under(edit_row_) && !commit_edit())
+        {
+            (void)cancel_edit();
+        }
+        if (cursor_ != detail::NoIndex && under(cursor_))
+        {
+            cursor_ = row;
+        }
+    }
+    reshape_rows();
+}
+
+void TableViewControl::toggle_row(std::size_t row)
+{
+    set_row_expanded(row, !is_row_expanded(row));
+}
+
+void TableViewControl::expand_row_subtree(std::size_t row)
+{
+    if (!row_has_children(row))
+    {
+        return;
+    }
+    for (std::size_t r = 0; r < rows_.size(); ++r)
+    {
+        bool under = r == row;
+        for (std::size_t up = parent_[r]; up != detail::NoIndex && !under; up = parent_[up])
+        {
+            under = up == row;
+        }
+        if (!under || has_children_[r] == 0)
+        {
+            continue;
+        }
+        if (context_[r] != 0)
+        {
+            context_collapsed_.erase(row_keys_[r]);
+        }
+        else if (rows_expanded_default_)
+        {
+            expansion_flips_.erase(row_keys_[r]);
+        }
+        else
+        {
+            expansion_flips_.insert(row_keys_[r]);
+        }
+    }
+    reshape_rows();
+}
+
+void TableViewControl::expand_all_rows()
+{
+    rows_expanded_default_ = true;
+    expansion_flips_.clear();
+    context_collapsed_.clear();
+    reshape_rows();
+}
+
+void TableViewControl::collapse_all_rows()
+{
+    if (editor_ != nullptr && row_depth(edit_row_) > 0 && !commit_edit())
+    {
+        (void)cancel_edit();
+    }
+    rows_expanded_default_ = false;
+    expansion_flips_.clear();
+    context_collapsed_.clear();
+    for (std::size_t r = 0; r < context_.size() && r < row_keys_.size(); ++r)
+    {
+        if (context_[r] != 0)
+        {
+            context_collapsed_.insert(row_keys_[r]);
+        }
+    }
+    reshape_rows();
+}
+
+void TableViewControl::reshape_rows()
+{
+    apply_sort();
+    // A cursor on a row a collapse hid moves to the nearest row above it that shows.
+    if (!parent_.empty() && cursor_ < positions_.size() && positions_[cursor_] == detail::NoIndex)
+    {
+        std::size_t up = parent_[cursor_];
+        while (up != detail::NoIndex && positions_[up] == detail::NoIndex)
+        {
+            up = parent_[up];
+        }
+        if (up != detail::NoIndex)
+        {
+            cursor_ = up;
+        }
+    }
+    refresh_rows();
+}
+
+float TableViewControl::tree_indent(std::size_t row, const Theme& theme) const
+{
+    // Under grouping the top-level chevrons line up with the group keys.
+    const GroupHeaderMetrics metrics = group_metrics(theme);
+    const float              base    = groups_.empty() ? 0.0f : metrics.left + metrics.gutter + metrics.key_gap;
+    return base + static_cast<float>(row_depth(row)) * TreeIndentStep;
+}
+
+Rect TableViewControl::tree_gutter(std::size_t row, const Rect& row_rect, const Theme& theme) const
+{
+    const std::size_t lead = lead_column();
+    if (parent_.empty() || lead == detail::NoIndex || row >= rows_.size())
+    {
+        return Rect{};
+    }
+    return Rect{row_rect.left() + column_left(lead) + tree_indent(row, theme),
+                row_rect.top(),
+                TreeExpanderSize,
+                row_rect.height};
 }
 
 bool TableViewControl::sort_by_column(std::size_t column, TableViewSortDirection direction)
@@ -3299,7 +3774,9 @@ std::size_t TableViewControl::cursor_position() const
     const std::size_t keyed = selection_mode_ == SelectionMode::Single && first_selected_row() != detail::NoIndex
                                   ? first_selected_row()
                                   : cursor_;
-    return row_position(keyed);
+    // A selected row a collapse hid leaves the keyboard where the collapse put it.
+    const std::size_t position = row_position(keyed);
+    return position != detail::NoIndex ? position : row_position(cursor_);
 }
 
 void TableViewControl::scroll_into_view(std::size_t position)
@@ -3417,7 +3894,7 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
         body_desired.height += gutter;
     }
     const Size body_available{width, body_height};
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         const Size empty    = empty_content_->measure(body_available, context);
         empty_desired_      = empty;
@@ -3467,7 +3944,7 @@ void TableViewControl::arrange_override(const Rect& outer, const ArrangeContext&
         header_automation_->sync();
     }
 
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         // The empty content is centered in the body.
         const Size desired = empty_desired_;
@@ -3642,7 +4119,7 @@ void TableViewControl::render_override(Renderer& renderer, const RenderContext& 
         sticky_row_->render(renderer, context);
         renderer.pop_clip();
     }
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         empty_content_->render(renderer, context);
     }
@@ -3943,7 +4420,7 @@ void TableViewControl::hit_test_children(Point /*p*/, std::vector<Element*>& out
     {
         out.push_back(sticky_row_.get());
     }
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         out.push_back(empty_content_.get());
     }
@@ -4160,10 +4637,38 @@ bool TableViewControl::key_override(const KeyEvent& e)
             mark_dirty(DirtyFlags::Visual);
             return handled;
         }
+        case Key::Multiply:
+            // Everything under the keyboard's row.
+            if (const std::size_t row = row_at(current); row != detail::NoIndex && !parent_.empty())
+            {
+                expand_row_subtree(row);
+            }
+            return handled;
         case Key::ArrowLeft:
         case Key::ArrowRight:
         {
-            const bool right = e.key == Key::ArrowRight;
+            const bool        right = e.key == Key::ArrowRight;
+            const std::size_t row   = row_at(current);
+            if (cursor_header_ == detail::NoIndex && row != detail::NoIndex && !parent_.empty() && !e.modifiers.shift &&
+                !e.modifiers.ctrl && !e.modifiers.alt)
+            {
+                // As in a TreeView: Right expands, Left collapses, then goes up to the parent row.
+                if (right && row_has_children(row) && !is_row_expanded(row))
+                {
+                    set_row_expanded(row, true);
+                    return handled;
+                }
+                if (!right && is_row_expanded(row))
+                {
+                    set_row_expanded(row, false);
+                    return handled;
+                }
+                if (!right && parent_[row] != detail::NoIndex && row_position(parent_[row]) != detail::NoIndex)
+                {
+                    move_cursor(row_position(parent_[row]), false, false);
+                    return handled;
+                }
+            }
             if (cursor_header_ != detail::NoIndex)
             {
                 // As in a TreeView: Right expands, Left collapses.
@@ -4401,7 +4906,7 @@ float TableViewControl::content_width_of(std::size_t c, std::size_t first, std::
         {
             width = std::max(width,
                              context.measurer.measure(text[c], cell_style).width +
-                                 lead_padding(c, cpad, context.theme).horizontal());
+                                 lead_padding(c, cpad, context.theme, row).horizontal());
         }
     }
     return std::ceil(width);
@@ -4580,7 +5085,7 @@ void TableViewControl::collect_focusables(std::vector<Element*>& out)
             }
         }
     }
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         empty_content_->collect_focusables(out);
     }
@@ -4720,7 +5225,7 @@ void TableViewControl::for_each_child(ChildVisitor visit) const
     {
         visit(*entry.second);
     }
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         visit(*empty_content_);
     }
@@ -4868,7 +5373,7 @@ Element* TableViewControl::automation_focus() const
 
 void TableViewControl::automation_children(std::vector<Element*>& out) const
 {
-    if (empty_content_ && rows_.empty())
+    if (empty_content_ && kept_count_ == 0)
     {
         out.push_back(empty_content_.get());
     }
