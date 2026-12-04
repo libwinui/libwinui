@@ -215,6 +215,42 @@ TEST_CASE("A drag past the last header puts the column last, and Escape puts it 
     CHECK(grid.column_order() == std::vector<std::size_t>{1, 2, 0});
 }
 
+TEST_CASE("Hiding a column ends a header drag in progress", "[data-grid][reorder]")
+{
+    TableViewControl grid;
+    fill(grid);
+    grid.set_can_user_reorder_columns(true);
+    (void)lay_out(grid);
+    std::vector<TableViewColumnReorderedArgs> moves;
+    grid.on_column_reordered([&](const TableViewColumnReorderedArgs& args) { moves.push_back(args); });
+
+    // The dragged column hidden: its header no longer follows the pointer.
+    const Point start = header_middle(grid, 0);
+    press(grid, start);
+    move(grid, {390.0f, start.y});
+    REQUIRE(caption_left(grid, "Name").has_value());
+    grid.set_column_visible(0, false);
+    (void)lay_out(grid);
+    CHECK_FALSE(caption_left(grid, "Name").has_value());
+    release(grid, {390.0f, start.y});
+    CHECK(grid.column_order() == std::vector<std::size_t>{0, 1, 2});
+    CHECK(moves.empty());
+
+    // Another column hidden: the dragged header goes back to its place.
+    grid.set_column_visible(0, true);
+    (void)lay_out(grid);
+    const float home = *caption_left(grid, "Name");
+    press(grid, start);
+    move(grid, {390.0f, start.y});
+    REQUIRE(*caption_left(grid, "Name") > home);
+    grid.set_column_visible(1, false);
+    (void)lay_out(grid);
+    CHECK(*caption_left(grid, "Name") == home);
+    release(grid, {390.0f, start.y});
+    CHECK(grid.column_order() == std::vector<std::size_t>{0, 1, 2});
+    CHECK(moves.empty());
+}
+
 TEST_CASE("A column moves only within its band, among the shown columns", "[data-grid][reorder]")
 {
     TableViewControl grid;

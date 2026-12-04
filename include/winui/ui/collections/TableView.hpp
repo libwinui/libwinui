@@ -192,10 +192,12 @@ LIBWINUI_EXPORT struct TableViewColumn
     /// The directions repeated header clicks step through.
     TableViewSortCycle sort_cycle = TableViewSortCycle::AscendingDescending;
     /// Whether the column stays put while the others scroll sideways. Only a leading run of frozen
-    /// columns is pinned. A frozen column after an unfrozen one scrolls.
+    /// columns is pinned. A frozen column after a shown unfrozen one scrolls, and hidden columns
+    /// don't break the run.
     bool frozen = false;
     /// Whether the column stays put against the right edge while the others scroll sideways. Only
-    /// a trailing run of such columns is pinned, and `frozen` wins on a column that sets both.
+    /// a trailing run of such columns is pinned, hidden columns left out, and `frozen` wins on a
+    /// column that sets both.
     bool frozen_trailing = false;
     /// Whether the column's cells are never edited, even in a table that allows editing
     /// (TableViewControl::set_read_only(false)). A read-only column can still be the current one.
@@ -233,7 +235,8 @@ struct TableView;
 /// editor in the current cell. That is a TextBox over a text cell, or what
 /// set_cell_editor_factory() builds, which is the only way to edit a template cell. Enter
 /// commits and Escape cancels. Tab and Shift+Tab commit and edit the next or previous editable
-/// cell, and the selection follows. A press elsewhere in the table, or focus leaving it, commits.
+/// cell. The selection follows as it does on Up and Down, so in Multiple mode it stays put. A
+/// press elsewhere in the table, or focus leaving it, commits.
 /// on_cell_edited() sees every commit and can reject it, which keeps the editor open. While
 /// editing is possible, Left and Right move the current column instead of scrolling sideways, and
 /// scrolling follows it. The current column holds the cell F2 edits, ringed when focused.
@@ -246,8 +249,9 @@ struct TableView;
 /// set_row_parents() arranges the rows as a tree. A row with rows under it shows a chevron before
 /// its first cell, which a click toggles, and its children are indented 16 DIP further. Right
 /// expands a collapsed row, Left collapses an expanded one or goes up to its parent, and *
-/// expands everything under it. set_row_filter() shows only the rows it passes, with the rows
-/// above them in a tree.
+/// expands everything under it. While editing is possible, Left and Right do this only on the
+/// first column, and when there is nothing to expand or collapse they move the current column.
+/// set_row_filter() shows only the rows it passes, with the rows above them in a tree.
 ///
 /// The grid itself is the single tab stop. Up, Down, PageUp, PageDown, Home and End move through
 /// the rows and group headers in view order and scroll the row into view. Space selects in Single
@@ -519,7 +523,7 @@ public:
     }
     /// Selects `index` alone, clamped to the rows, and scrolls it into view. Does nothing, and
     /// fires no callback, if it is already the selection, if there are no rows, or under
-    /// SelectionMode::None. Unset clears the selection.
+    /// SelectionMode::None. Unset, or a row the filter hides, clears the selection.
     inline void set_selected_row(std::optional<std::size_t> index)
     {
         select_row(detail::index_or_none(index));
@@ -530,9 +534,9 @@ public:
     {
         return selection_;
     }
-    /// Replaces the selection. Indices past the rows are dropped, Single keeps the lowest, None
-    /// keeps nothing, and an empty list clears it. Raises on_selection_changed() when the
-    /// selection changed.
+    /// Replaces the selection. Indices past the rows and rows the filter hides are dropped (see
+    /// row_shown_by_filter()), Single keeps the lowest, None keeps nothing, and an empty list
+    /// clears it. Raises on_selection_changed() when the selection changed.
     void set_selected_rows(std::vector<std::size_t> rows);
     /// Whether row `row`, an index into rows(), is selected.
     [[nodiscard]] bool is_row_selected(std::size_t row) const;
@@ -678,11 +682,13 @@ public:
     void set_cell_text(std::size_t row, std::size_t column, std::string text);
     /// Replaces one row's text in rows(), and its group key when `group_key` is set, and builds its
     /// template cells again. The row keeps its place until the next sort, and an open cell editor
-    /// stays open. With grouping on, a changed group key files the row under its new group.
+    /// stays open. The filter (set_row_filter()) is asked about the row again, and with grouping on
+    /// a changed group key files the row under its new group, both once an open edit closes.
     void update_row(std::size_t row, std::vector<std::string> cells, std::optional<std::string> group_key = std::nullopt);
-    /// Whether update_row() sorts and groups the rows again, so a row whose value changed moves
-    /// to its new place. Off by default: a row keeps its place until the next sort or set_rows().
-    /// The selection stays on the same rows either way, and an open edit holds the rows still.
+    /// Whether update_row() and a committed cell edit sort and group the rows again, so a row whose
+    /// value changed moves to its new place. Off by default: a row keeps its place until the next
+    /// sort or set_rows(). Either way the changed row is filtered again, and the selection stays
+    /// on the same rows. An open edit holds the rows still, and they move when it closes.
     [[nodiscard]] inline bool live_shaping() const
     {
         return live_shaping_;
@@ -771,8 +777,9 @@ public:
     /// whose rows pass has no header. Under a tree (set_row_parents()) a passing row keeps its
     /// parent rows, shown expanded. A selected row that stops passing leaves the selection, which
     /// raises on_selection_changed(). The filter is asked for every row again by set_rows() and
-    /// refresh_filter(), and for a changed row by update_row() under live_shaping(). Empty, the
-    /// default, shows every row.
+    /// refresh_filter(), and for a changed row by update_row() and a committed cell edit, which
+    /// sorts the rows again when the row starts or stops showing. Empty, the default, shows every
+    /// row.
     void set_row_filter(RowFilter filter);
     /// Asks the filter again about every row, after what it tests changed.
     void refresh_filter();
@@ -1022,6 +1029,10 @@ private:
     void replace_rows(std::vector<std::vector<std::string>> rows,
                       std::vector<std::size_t>              selected,
                       const CollectionChange*               change = nullptr);
+    // set_group_keys() and set_row_parents() without shaping the rows again, for keys that belong
+    // to the rows a replace_rows() that follows brings.
+    void store_group_keys(std::vector<std::string> keys);
+    void store_row_parents(std::vector<std::string> keys, std::vector<std::string> parent_keys);
 
     Callback<std::vector<MenuItem>(std::size_t)>              item_context_menu_;
     Callback<std::vector<MenuItem>(std::size_t, std::size_t)> cell_menu_;
@@ -1105,6 +1116,7 @@ private:
     [[nodiscard]] RealizedRow* realized(std::size_t row) const;
     void                       prune_cells();
     void                       clear_cells();
+    void                       realize_column(std::size_t column, bool visible); // builds or retires its cells
     void                       refresh_rows(); // re-realizes the visible rows after the view changed
     void                       toggle_group(std::size_t group);
     // Moves the keyboard cursor to `position` and applies the mode's rules for a key move.
@@ -1115,6 +1127,7 @@ private:
     [[nodiscard]] float selection_opacity(std::size_t row) const;
     void                select_range(std::size_t from_position, std::size_t to_position, bool clear_first);
     void                scroll_into_view(std::size_t position);
+    [[nodiscard]] bool  position_in_view(std::size_t position) const; // any part of it
     void                apply_sort();
     void                after_vertical_scroll();
     [[nodiscard]] bool  wants_horizontal_lines() const;
@@ -1149,13 +1162,24 @@ private:
                                          std::size_t  row = detail::NoIndex) const;
     // A tree row's indent in the lead column, before its chevron's gutter, DIPs.
     [[nodiscard]] float tree_indent(std::size_t row, const Theme& theme) const;
+    // What a tree row's indent and chevron take off the left of its cell in `column`, DIPs; 0
+    // outside the lead column or a tree.
+    [[nodiscard]] float tree_lead(std::size_t column, std::size_t row, const Theme& theme) const;
     // The chevron's gutter of tree row `row` in a row element at `row_rect`, or an empty rect.
     [[nodiscard]] Rect tree_gutter(std::size_t row, const Rect& row_rect, const Theme& theme) const;
+    // Live shaping for rows whose values changed: filters them again and reshapes, as does a
+    // changed group key without live shaping. An open edit holds them until it closes.
+    void                     reshape_changed(const std::vector<std::size_t>& rows, bool regroup);
+    std::vector<std::size_t> held_rows_;
+    bool                     held_regroup_ = false;
+    bool                     held_reshape_ = false; // live shaping came on during the edit
     // Filtering and the tree.
     void                       run_filter();
     void                       drop_hidden_selection();
     [[nodiscard]] bool         row_expanded(std::size_t row) const;
     void                       reshape_rows(); // apply_sort(), refresh_rows(), and the cursor out of a collapse
+    void                       lift_cursor_out_of_collapse();
+    void                       close_hidden_edit(); // commits (or cancels) an edit whose row no longer shows
     void                       toggle_row(std::size_t row);
     RowFilter                  row_filter_;
     bool                       filter_enabled_ = true;
@@ -1196,7 +1220,7 @@ private:
     std::vector<std::size_t>              order_;       // view position -> row; detail::NoIndex for a group header
     std::vector<std::size_t>              positions_;   // row -> view position; detail::NoIndex while collapsed
     std::vector<std::size_t>              selection_;   // ascending rows
-    std::vector<std::size_t>              fading_rows_; // the rows selected last, while their ring fades in
+    std::vector<std::size_t>              fading_rows_; // the rows selected last, ascending, while their ring fades in
     float                                 selection_fade_ = 1.0f;
 
     // Grouping: the keys by row, the groups in first-appearance order, each row's group and each
@@ -1232,16 +1256,19 @@ private:
     mutable std::vector<std::pair<std::size_t, std::unique_ptr<Element>>> realized_headers_;
     // Template cells and editors on their way out, destroyed by the next arrange: Window's tab ring
     // and open popups may still name them until that layout pass refreshes them.
-    std::vector<std::unique_ptr<Element>>            retired_;
-    bool                                             read_only_      = true;
-    std::size_t                                      current_column_ = detail::NoIndex;
-    std::size_t                                      edit_row_       = detail::NoIndex;
-    std::size_t                                      edit_column_    = detail::NoIndex;
-    std::unique_ptr<Element>                         editor_;
-    Element*                                         edit_target_ = nullptr; // the editor's control the keys go to
-    TextBoxControl*                                  edit_box_    = nullptr; // the default editor, when it is one
-    bool                                             focus_commit_pending_ = false;
-    bool                                             escape_closes_popup_  = false;
+    std::vector<std::unique_ptr<Element>> retired_;
+    bool                                  read_only_      = true;
+    std::size_t                           current_column_ = detail::NoIndex;
+    std::size_t                           edit_row_       = detail::NoIndex;
+    std::size_t                           edit_column_    = detail::NoIndex;
+    std::size_t                           closed_row_     = detail::NoIndex; // where the last edit closed
+    std::size_t              tab_neighbour_ = detail::NoIndex; // where a Tab goes when its commit hides the row
+    std::unique_ptr<Element> editor_;
+    Element*                 edit_target_          = nullptr; // the editor's control the keys go to
+    TextBoxControl*          edit_box_             = nullptr; // the default editor, when it is one
+    bool                     focus_commit_pending_ = false;
+    bool                     committing_           = false; // on_cell_edited_ is deciding a commit
+    bool                     escape_closes_popup_  = false;
     Callback<Decision(const TableViewCellArgs&)>     on_beginning_edit_;
     Callback<Decision(const TableViewCellEditArgs&)> on_cell_edited_;
 
@@ -1359,6 +1386,11 @@ private:
     }
     // The first shown column, left to right; it takes the tree and group indents.
     [[nodiscard]] std::size_t lead_column() const;
+    // Automation sees the shown columns only, numbered left to right: how many there are, the
+    // column at number `n`, and the number of `column` (detail::NoIndex while it is hidden).
+    [[nodiscard]] std::size_t shown_column_count() const;
+    [[nodiscard]] std::size_t shown_column_at(std::size_t n) const;
+    [[nodiscard]] std::size_t shown_column_number(std::size_t column) const;
 
 
     std::unique_ptr<VirtualListControl> list_;         // internal body viewport; never exposed
@@ -1381,9 +1413,9 @@ private:
 protected:
     void enabled_changed() override;
     /// The row keys described in the class comment. Left and Right scroll sideways, move the
-    /// current column while editing is possible, or collapse and expand the group header the
-    /// cursor is on. F2 opens an editor. While one is open, Enter commits, Escape cancels and every
-    /// other key goes to the editor. Ignored while disabled or unfocused.
+    /// current column while editing is possible, or collapse and expand the group header or the
+    /// tree row the cursor is on. F2 opens an editor. While one is open, Enter commits, Escape
+    /// cancels and every other key goes to the editor. Ignored while disabled or unfocused.
     bool key_override(const KeyEvent& e) override;
     /// Typed text goes to an open editor; without one it is ignored.
     bool text_override(const TextInputEvent& text_event) override;
@@ -1423,11 +1455,11 @@ private:
     }
     [[nodiscard]] inline std::size_t grid_column_count() const override
     {
-        return columns_.size();
+        return shown_column_count();
     }
     // The cell at view position `row` while that row is in view; nullptr for a group header.
     [[nodiscard]] Element* grid_item(std::size_t row, std::size_t column) const override;
-    // The header's items, one per column.
+    // The header's items, one per shown column.
     void table_column_headers(std::vector<Element*>& out) const override;
     // The selected rows in view.
     void selected_items(std::vector<Element*>& out) const override;
@@ -1680,14 +1712,15 @@ struct TableView
     /// Whether the current group's header stays pinned under the column headers while its rows
     /// scroll under it.
     Binding<bool> sticky_group_headers{true};
-    /// Whether a changed item (an ObservableVector replace or an edit) is sorted, filtered and
-    /// grouped again, so its row moves. The selected item stays selected while it shows. Off by
-    /// default.
+    /// Whether a changed item (an ObservableVector replace or an edit) is sorted and grouped again,
+    /// so its row moves. The selected item stays selected while it shows. Off by default. A
+    /// changed item is filtered again either way.
     Binding<bool> live_shaping{false};
     /// Which items show, for example `[](const Task& t) { return !t.done; }`. A selected item that
     /// stops showing leaves the selection. Under `.parent_key` a shown item keeps the items above
-    /// it, shown expanded. Asked again for every item when the collection changes, and by
-    /// TableViewControl::refresh_filter() after what it tests changed.
+    /// it, shown expanded. Asked again for every item when the collection changes, for the
+    /// changed item alone on a replace or an edit, and by TableViewControl::refresh_filter() after
+    /// what it tests changed.
     Callback<bool(const T&)> filter{};
     /// Whether `.filter` applies. False shows every item, and true filters them again.
     Binding<bool> filter_enabled{true};
@@ -1696,8 +1729,9 @@ struct TableView
     /// The `row_key` of the item an item is shown under, or empty for a top-level item, for
     /// example `[](const File& f) { return f.folder; }`. Rows with items under them show a
     /// chevron and start collapsed. Right and Left expand and collapse them, Left then goes up to
-    /// the parent, and * expands everything under the row. A sort orders the items under each
-    /// row among themselves, and `.group_by` files the top-level items.
+    /// the parent, and * expands everything under the row. In an editable table Right and Left
+    /// do this on the first column only. A sort orders the items under each row among
+    /// themselves, and `.group_by` files the top-level items.
     Callback<std::string(const T&)> parent_key{};
     /// Whether `.parent_key` arranges the rows as a tree. False shows them flat, and true shows
     /// the same tree again.
@@ -2026,7 +2060,9 @@ struct TableView
                     keys.push_back(group_by(state->at(i)));
                 }
             }
-            raw->set_group_keys(std::move(keys));
+            // The keys describe the new rows, so they are only stored until replace_rows() shapes
+            // the rows once.
+            raw->store_group_keys(std::move(keys));
             if (tree)
             {
                 std::vector<std::string> ids;
@@ -2038,7 +2074,7 @@ struct TableView
                     ids.push_back(row_key(state->at(i)));
                     parents.push_back(parent_key(state->at(i)));
                 }
-                raw->set_row_parents(std::move(ids), std::move(parents));
+                raw->store_row_parents(std::move(ids), std::move(parents));
             }
             // The items that were selected stay selected; a Reset replaces them all and clears it.
             std::vector<std::size_t> selected;
@@ -2049,11 +2085,12 @@ struct TableView
             }
             raw->replace_rows(std::move(rows), std::move(selected), change);
         };
-        fill(nullptr);
+        // Shared with on_cell_edited, which reads an edited row of a copy again.
+        auto refill = std::make_shared<Callback<void(const CollectionChange*)>>(std::move(fill));
+        (*refill)(nullptr);
         if (model.count.reactive())
         {
-            node->add_subscription(model.count.subscribe(
-                [fill = std::move(fill)](const CollectionChange& change) mutable { fill(&change); }));
+            node->add_subscription(model.count.subscribe([refill](const CollectionChange& change) { (*refill)(&change); }));
         }
 
         apply(can_user_sort_columns, *node, [raw](const bool& value) { raw->set_can_user_sort_columns(value); });
@@ -2099,7 +2136,7 @@ struct TableView
         if (on_cell_edited || any_editor)
         {
             node->on_cell_edited(
-                [raw, state = model.state, draft, cells, editors = std::move(editors), handler = std::move(on_cell_edited)](
+                [raw, state = model.state, draft, cells, refill, editors = std::move(editors), handler = std::move(on_cell_edited)](
                     const TableViewCellEditArgs& args) mutable -> Decision
                 {
                     const std::size_t row    = args.row;
@@ -2148,6 +2185,16 @@ struct TableView
                             T edited = state->at(row);
                             state->live->replace(row, std::move(edited));
                         }
+                    }
+                    if (state->live == nullptr)
+                    {
+                        // A copy reports no change of its own, so the row's group and parent are
+                        // read again here, as a replace in a live collection reads them.
+                        const CollectionChange replaced{.kind  = CollectionChangeKind::Replaced,
+                                                        .index = row,
+                                                        .count = 1,
+                                                        .size  = state->size()};
+                        (*refill)(&replaced);
                     }
                     // What the item now shows, the edited cell and any that derive from it.
                     const T& item = state->at(row);

@@ -342,6 +342,54 @@ TEST_CASE("A TableView spec keeps the selection through an edit and clears it on
     REQUIRE(seen.empty());
 }
 
+TEST_CASE("A row inserted above keeps the selection ring fading in on the row it belongs to",
+          "[data-grid][spec][selection]")
+{
+    ui::ObservableVector<std::string>       items{"a", "b", "c"};
+    ui::Control<ui::TableView<std::string>> table;
+    std::unique_ptr<Element>                node  = ui::build(ui::TableView<std::string>{
+        .items   = ui::bind(items),
+        .columns = {{.header = "Name", .width = 100.0f, .text = [](const std::string& s) { return s; }}},
+        .control = table,
+    });
+    TableViewControl&                       grid  = *table;
+    const Theme                             theme = Theme::light();
+    HeadlessTextMeasurer                    m;
+    const auto                              lay_out = [&]
+    {
+        (void)grid.measure({320, 200}, m, theme);
+        grid.arrange({0, 0, 320, 200});
+    };
+    lay_out();
+    // The selection ring's alpha and top edge.
+    const auto ring = [&]
+    {
+        TestRenderer r;
+        grid.render(r, theme);
+        for (const auto& cmd : r.commands)
+        {
+            if (const auto* s = std::get_if<StrokeRoundedRect>(&cmd);
+                s != nullptr && s->color.r == theme.colors().accent.r && s->color.g == theme.colors().accent.g &&
+                s->color.b == theme.colors().accent.b)
+            {
+                return std::optional<StrokeRoundedRect>{*s};
+            }
+        }
+        return std::optional<StrokeRoundedRect>{};
+    };
+    grid.set_selected_row(1);
+    REQUIRE(ring());
+    REQUIRE(ring()->color.a == 0.0f);
+
+    items.insert(0, "z");
+    lay_out();
+    REQUIRE(grid.selected_row() == 2);
+    REQUIRE(ring());
+    CHECK(ring()->color.a == 0.0f); // still fading in, now on row 2
+    grid.tick(100ms);
+    CHECK(ring()->color.a == theme.colors().accent.a);
+}
+
 TEST_CASE("set_selected_row clamps and fires on_selection_changed only on an actual change", "[data-grid]")
 {
     TableViewControl grid;
@@ -947,6 +995,46 @@ TEST_CASE("Dragging a header divider resizes the column within its min and max a
     REQUIRE(reported.back() == 50.0f);
 }
 
+TEST_CASE("Hiding the column being resized ends the divider drag", "[data-grid][input]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 60.0f}});
+    grid.set_rows(make_rows(3));
+    (void)lay_out(grid, 400.0f, 300.0f);
+
+    const Point start = divider_point(grid, 0);
+    grid.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+    grid.handle_pointer({{start.x + 30.0f, start.y}, PointerButton::None, PointerAction::Move});
+    REQUIRE(grid.columns()[0].width == TableViewColumnWidth{130.0f});
+    grid.set_column_visible(0, false);
+    CHECK(grid.columns()[0].width == TableViewColumnWidth{100.0f});
+    grid.handle_pointer({{start.x + 60.0f, start.y}, PointerButton::None, PointerAction::Move});
+    grid.handle_pointer({{start.x + 60.0f, start.y}, PointerButton::Left, PointerAction::Up});
+    CHECK(grid.columns()[0].width == TableViewColumnWidth{100.0f});
+}
+
+TEST_CASE("Escape on a divider drag reports the width it restores only when a move changed it", "[data-grid][input]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 60.0f}});
+    grid.set_rows(make_rows(3));
+    (void)lay_out(grid, 400.0f, 300.0f);
+    std::vector<float> reported;
+    grid.on_column_resized([&](const TableViewColumnResizedArgs& args) { reported.push_back(args.width); });
+
+    const Point start = divider_point(grid, 0);
+    grid.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+    grid.handle_key({Key::Escape, KeyAction::Down});
+    CHECK(reported.empty());
+    grid.handle_pointer({start, PointerButton::Left, PointerAction::Up});
+
+    grid.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+    grid.handle_pointer({{start.x + 30.0f, start.y}, PointerButton::None, PointerAction::Move});
+    grid.handle_key({Key::Escape, KeyAction::Down});
+    CHECK(reported == std::vector<float>{130.0f, 100.0f});
+    CHECK(grid.columns()[0].width == TableViewColumnWidth{100.0f});
+}
+
 TEST_CASE("A column that cannot resize, or a table with resizing off, shows no divider", "[data-grid][input]")
 {
     TableViewControl grid;
@@ -1188,6 +1276,40 @@ TEST_CASE("Columns wider than the table scroll sideways, and a frozen leading co
     REQUIRE(clipped);
 }
 
+TEST_CASE("A hidden column between frozen ones keeps the frozen runs whole", "[data-grid][scroll]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Id", .width = 60.0f, .frozen = true},
+                      {.header = "Gone", .width = 50.0f},
+                      {.header = "Code", .width = 60.0f, .frozen = true},
+                      {.header = "Name", .width = 300.0f},
+                      {.header = "Tax", .width = 50.0f, .frozen_trailing = true},
+                      {.header = "Gone too", .width = 50.0f},
+                      {.header = "Total", .width = 60.0f, .frozen_trailing = true}});
+    grid.set_rows({{"1", "x", "c1", "Ada", "t", "y", "42"}});
+    grid.set_column_visible(1, false);
+    grid.set_column_visible(5, false);
+    const Rect bounds = lay_out(grid, 300.0f, 200.0f);
+
+    const auto text_x = [&](const std::string& text)
+    {
+        for (const auto& cmd : render(grid).commands)
+        {
+            if (const auto* t = std::get_if<DrawTextRun>(&cmd); t != nullptr && t->text == text)
+            {
+                return t->bounds.x;
+            }
+        }
+        return -1.0f;
+    };
+    const float code_x = text_x("c1");
+    const float tax_x  = text_x("t");
+    CHECK_THAT(tax_x, WithinAbs(bounds.right() - 110.0f + 12.0f, 1e-3)); // pinned with Total
+    grid.set_horizontal_offset(50.0f);
+    CHECK_THAT(text_x("c1"), WithinAbs(code_x, 1e-3));
+    CHECK_THAT(text_x("t"), WithinAbs(tax_x, 1e-3));
+}
+
 TEST_CASE("A frozen trailing column stays against the right edge while the others scroll", "[data-grid][scroll]")
 {
     TableViewControl grid;
@@ -1347,6 +1469,33 @@ TEST_CASE("A double-click on a divider fits the column to its header and cells i
     CHECK_THAT(grid.column_actual_width(0), WithinAbs(60.0, 1e-3));
 }
 
+TEST_CASE("A double-click on a divider fits a tree's template cells past their indent and chevron",
+          "[data-grid][input][tree]")
+{
+    const auto fitted = [](bool tree)
+    {
+        TableViewControl grid;
+        grid.set_columns({{.header = "N", .width = 60.0f}, {.header = "Notes", .width = GridLength::fraction(1.0f)}});
+        grid.set_rows({{"", "x"}, {"", "y"}});
+        grid.set_cell_factory([](std::size_t, std::size_t column) -> std::unique_ptr<Element>
+                              { return column == 0 ? std::make_unique<TextControl>("A long template cell") : nullptr; });
+        if (tree)
+        {
+            grid.set_row_parents({"1", "2"}, {"", "1"});
+            grid.set_row_expanded(0, true);
+        }
+        (void)lay_out(grid, 400.0f, 300.0f);
+        PointerEvent press{divider_point(grid, 0), PointerButton::Left, PointerAction::Down};
+        press.click_count = 2;
+        grid.handle_pointer(press);
+        grid.handle_pointer({divider_point(grid, 0), PointerButton::Left, PointerAction::Up});
+        (void)lay_out(grid, 400.0f, 300.0f);
+        return grid.column_actual_width(0);
+    };
+    // The child row is one level deep: a 16 DIP indent and the 24 DIP chevron gutter.
+    CHECK_THAT(fitted(true), WithinAbs(fitted(false) + 16.0f + 24.0f, 1e-3));
+}
+
 TEST_CASE("A column whose min and max meet, or a last star column, shows no resize divider", "[data-grid][input]")
 {
     TableViewControl grid;
@@ -1373,6 +1522,21 @@ TEST_CASE("A column whose min and max meet, or a last star column, shows no resi
     (void)lay_out(grid, 500.0f, 300.0f);
     CHECK(grid.columns()[2].width.unit == GridUnit::Fraction);
     CHECK_THAT(grid.column_actual_width(2), WithinAbs(locked - 30.0f, 1e-3));
+}
+
+TEST_CASE("A star column with only a hidden star column after it shows no resize divider", "[data-grid][input]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f},
+                      {.header = "Star", .width = GridLength::fraction(1.0f)},
+                      {.header = "Hidden", .width = GridLength::fraction(1.0f)}});
+    grid.set_rows(make_rows(3));
+    (void)lay_out(grid, 500.0f, 300.0f);
+    REQUIRE(grid.cursor_at(divider_point(grid, 1)).has_value());
+
+    grid.set_column_visible(2, false);
+    (void)lay_out(grid, 500.0f, 300.0f);
+    CHECK_FALSE(grid.cursor_at(divider_point(grid, 1)).has_value());
 }
 
 TEST_CASE("Left and Right scroll the columns sideways only when they overflow", "[data-grid][scroll][input]")
@@ -1941,6 +2105,70 @@ TEST_CASE("Template cells take pointer input and focus, and are automation child
     REQUIRE(stops.empty());
 }
 
+TEST_CASE("A hidden column builds no template cells and drops the ones it had", "[data-grid][template]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}, {.header = "Done", .width = 80.0f}});
+    grid.set_rows(make_rows(3));
+    grid.set_column_visible(1, false);
+    int built = 0;
+    grid.set_cell_factory(
+        [&](std::size_t, std::size_t column) -> std::unique_ptr<Element>
+        {
+            if (column != 1)
+            {
+                return nullptr;
+            }
+            ++built;
+            return std::make_unique<CheckBoxControl>("");
+        });
+    (void)lay_out(grid, 400.0f, 300.0f);
+
+    const auto stops = [&]
+    {
+        std::vector<Element*> out;
+        grid.collect_focusables(out);
+        return out.size();
+    };
+    CHECK(built == 0);
+    CHECK(grid.cell_element(0, 1) == nullptr);
+    CHECK(stops() == 1);
+    CHECK(child_count(grid) == 1); // the list
+
+    grid.set_column_visible(1, true);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    REQUIRE(grid.cell_element(0, 1) != nullptr);
+    CHECK(built == 3);
+    CHECK(stops() == 4);
+
+    grid.set_column_visible(1, false);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    CHECK(grid.cell_element(0, 1) == nullptr);
+    CHECK(stops() == 1);
+    CHECK(child_count(grid) == 1);
+}
+
+TEST_CASE("Hiding the column whose template cell has focus moves focus to the table", "[data-grid][template][focus]")
+{
+    HeadlessUI ui   = create_headless();
+    auto*      grid = ui.window().set_content(std::make_unique<TableViewControl>());
+    grid->set_columns({{.header = "Name", .width = 100.0f}, {.header = "Done", .width = 80.0f}});
+    grid->set_rows(make_rows(3));
+    grid->set_cell_factory([](std::size_t, std::size_t column) -> std::unique_ptr<Element>
+                           { return column == 1 ? std::make_unique<CheckBoxControl>("") : nullptr; });
+    ui.layout({400, 300});
+    Window&  win = ui.window();
+    Element* box = grid->cell_element(1, 1);
+    REQUIRE(box != nullptr);
+    REQUIRE(box->focus());
+    REQUIRE(win.focused() == box);
+
+    grid->set_column_visible(1, false);
+    CHECK(win.focused() == grid);
+    ui.layout({400, 300});
+    CHECK(win.focused() == grid);
+}
+
 TEST_CASE("Rows sized to their content grow to fit wrapped text and template cells", "[data-grid][layout]")
 {
     TableViewControl grid;
@@ -2041,6 +2269,42 @@ TEST_CASE("Automation sees a data grid of header items, rows and cells", "[data-
     REQUIRE(grid.sort_column() == 0);
     REQUIRE(ui::automation_providers(*headers[1]).invoke == nullptr); // an unsortable column has nothing to invoke
     REQUIRE(ui::automation_providers(grid).grid->grid_item(5, 0) == nullptr);
+}
+
+TEST_CASE("Automation leaves hidden columns out, and hiding the current column moves it on", "[data-grid][automation]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f},
+                      {.header = "Age", .width = 60.0f, .can_sort = false},
+                      {.header = "City", .width = 80.0f, .can_sort = false}});
+    grid.set_rows({{"Ada", "36", "London"}, {"Grace", "85", "Arlington"}});
+    grid.set_current_column(1);
+    grid.set_column_visible(1, false);
+    CHECK(grid.current_column() == 2); // the next shown column
+    (void)lay_out(grid, 400.0f, 300.0f);
+
+    CHECK(describe_automation(grid) ==
+          "DataGrid [Selection Grid=2x2 Table]\n"
+          "  Header\n"
+          "    HeaderItem \"Name\" [Invoke]\n"
+          "    HeaderItem \"City\"\n"
+          "  DataItem \"Ada, London\" [SelectionItem=Unselected]\n"
+          "    Text \"Ada\" [GridItem=0,0 TableItem]\n"
+          "    Text \"London\" [GridItem=0,1 TableItem]\n"
+          "  DataItem \"Grace, Arlington\" [SelectionItem=Unselected]\n"
+          "    Text \"Grace\" [GridItem=1,0 TableItem]\n"
+          "    Text \"Arlington\" [GridItem=1,1 TableItem]\n");
+    Element* cell = ui::automation_providers(grid).grid->grid_item(0, 1);
+    REQUIRE(cell != nullptr);
+    CHECK(cell->automation_name() == "London");
+    CHECK(ui::automation_providers(grid).grid->grid_item(0, 2) == nullptr);
+    std::vector<Element*> headers;
+    ui::automation_providers(grid).table->table_column_headers(headers);
+    CHECK(headers.size() == 2);
+
+    // The last shown column hidden, the current one moves back.
+    grid.set_column_visible(2, false);
+    CHECK(grid.current_column() == 0);
 }
 
 TEST_CASE("Automation adds rows to a multiple selection and takes them out", "[data-grid][automation]")
@@ -2232,6 +2496,22 @@ TEST_CASE("A double-click edits the cell under it; a press elsewhere or focus le
     grid.tick(16ms);
     REQUIRE_FALSE(grid.is_editing());
     REQUIRE(grid.rows()[0][0] == "Ann");
+}
+
+TEST_CASE("Left or Right with no current column goes to the first shown column", "[data-grid][edit][input]")
+{
+    TableViewControl grid;
+    grid.set_columns(
+        {{.header = "Name", .width = 100.0f}, {.header = "Age", .width = 100.0f}, {.header = "City", .width = 100.0f}});
+    grid.set_rows(make_rows(3));
+    grid.set_read_only(false);
+    grid.set_column_visible(0, false);
+    (void)lay_out(grid, 400.0f, 300.0f);
+    ui::testing::set_focused(grid, true);
+    REQUIRE_FALSE(grid.current_column());
+
+    grid.handle_key(key_down(Key::ArrowLeft));
+    CHECK(grid.current_column() == 1);
 }
 
 TEST_CASE("Left and Right move the current column while editing is possible, and it takes the focus ring",
@@ -2626,6 +2906,62 @@ TEST_CASE("A rejected commit keeps the editor on Tab", "[data-grid][edit]")
     CHECK(grid.editing_column() == 0);
 }
 
+TEST_CASE("Tab moves the selection with the edit as Down does", "[data-grid][edit][selection]")
+{
+    const auto tab_from_first_row = [](SelectionMode mode)
+    {
+        TableViewControl grid;
+        grid.set_columns({{.header = "Name", .width = 100.0f}});
+        grid.set_rows(make_rows(3));
+        grid.set_read_only(false);
+        grid.set_selection_mode(mode);
+        (void)lay_out(grid, 400.0f, 300.0f);
+        ui::testing::set_focused(grid, true);
+        grid.set_selected_rows({0});
+        grid.handle_key(key_down(Key::F2));
+        REQUIRE(grid.is_editing());
+        grid.handle_key(key_down(Key::Tab));
+        REQUIRE(grid.editing_row() == 1);
+        return grid.selected_rows();
+    };
+    CHECK(tab_from_first_row(SelectionMode::Single) == std::vector<std::size_t>{1});
+    CHECK(tab_from_first_row(SelectionMode::Extended) == std::vector<std::size_t>{1});
+    CHECK(tab_from_first_row(SelectionMode::Multiple) == std::vector<std::size_t>{0}); // Space selects there
+}
+
+TEST_CASE("Tab leaves an editor that on_cell_edited opened itself where it is", "[data-grid][edit]")
+{
+    TableViewControl grid;
+    grid.set_columns(make_columns());
+    grid.set_rows(make_rows(3));
+    grid.set_read_only(false);
+    int commits = 0;
+    grid.on_cell_edited(
+        [&](const TableViewCellEditArgs&)
+        {
+            if (++commits == 1)
+            {
+                // The handler closes this edit and opens one on the last row instead.
+                (void)grid.cancel_edit();
+                grid.set_selected_row(2);
+                grid.set_current_column(0);
+                (void)grid.handle_key(key_down(Key::F2));
+            }
+            return ui::Proceed;
+        });
+    (void)lay_out(grid, 400.0f, 300.0f);
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(0);
+    grid.set_current_column(0);
+    grid.handle_key(key_down(Key::F2));
+    REQUIRE(grid.is_editing());
+
+    CHECK(grid.handle_key(key_down(Key::Tab)));
+    CHECK(commits == 1);
+    CHECK(grid.editing_row() == 2);
+    CHECK(grid.editing_column() == 0);
+}
+
 // ---- grouping ----
 
 namespace
@@ -2964,6 +3300,62 @@ TEST_CASE("A changed group key leaves the rows in place while grouping is off", 
     CHECK(table->position_of_row(2) < table->position_of_row(0));
 }
 
+TEST_CASE("With live shaping a cell edit moves its row once the edit closes", "[data-grid][spec][edit]")
+{
+    const auto check = [](auto& items)
+    {
+        ui::Control<ui::TableView<Item>> table;
+        std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+            .items        = ui::bind(items),
+            .columns      = {{.header  = "Size",
+                              .width   = 100.0f,
+                              .text    = [](const Item& i) { return std::to_string(i.size); },
+                              .compare = [](const Item& a, const Item& b) { return a.size <=> b.size; }}},
+            .read_only    = false,
+            .live_shaping = true,
+            .filter       = [](const Item& i) { return i.size >= 0; },
+            .on_cell_edited =
+                [](const TableViewCellEditedArgs<Item>& args)
+            {
+                args.item.size = std::stoi(args.text);
+                return ui::Proceed;
+            },
+            .control = table,
+        });
+        (void)lay_out(*table, 400.0f, 300.0f);
+        REQUIRE(table->sort_by_column(0, TableViewSortDirection::Ascending));
+        ui::testing::set_focused(*table, true);
+        table->set_selected_row(0); // "a", 10
+        table->set_current_column(0);
+
+        table->handle_key(key_down(Key::F2));
+        REQUIRE(table->is_editing());
+        table->handle_text("25");
+        CHECK(table->position_of_row(0) == 0); // the open edit holds it
+        table->handle_key(key_down(Key::Enter));
+        CHECK_FALSE(table->is_editing());
+        CHECK(table->position_of_row(0) == 1); // between 20 and 30
+        CHECK(table->selected_row() == 0);
+
+        // An edited value the filter no longer passes hides the row.
+        table->handle_key(key_down(Key::F2));
+        REQUIRE(table->is_editing());
+        table->handle_text("-1");
+        table->handle_key(key_down(Key::Enter));
+        CHECK(table->position_of_row(0) == std::nullopt);
+    };
+    SECTION("ObservableVector")
+    {
+        ObservableVector<Item> items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}};
+        check(items);
+    }
+    SECTION("Property")
+    {
+        Property<std::vector<Item>> items{std::vector<Item>{{"a", 10}, {"b", 20}, {"c", 30}}};
+        check(items);
+    }
+}
+
 TEST_CASE("A TableView opens scrolled to its selected row after its opening sort", "[data-grid][spec]")
 {
     std::vector<Item> items;
@@ -2988,6 +3380,297 @@ TEST_CASE("A TableView opens scrolled to its selected row after its opening sort
     REQUIRE(table->position_of_row(0) == 49); // the last row once sorted
     // The table is 300 DIPs tall, so the last row shows once the rows above it scroll out.
     CHECK(table->scroll_offset() >= 50.0f * table->row_height() - 300.0f);
+}
+
+TEST_CASE("A cell edit files its row under its new group for a copied source", "[data-grid][spec][edit][group]")
+{
+    const auto check = [](auto items)
+    {
+        ui::Control<ui::TableView<Item>> table;
+        std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+            .items = std::move(items),
+            .columns = {{.header = "Size", .width = 100.0f, .text = [](const Item& i) { return std::to_string(i.size); }}},
+            .read_only    = false,
+            .group_by     = [](const Item& i) { return i.size >= 20 ? std::string{"Big"} : std::string{"Small"}; },
+            .live_shaping = true,
+            .on_cell_edited =
+                [](const TableViewCellEditedArgs<Item>& args)
+            {
+                args.item.size = std::stoi(args.text);
+                return ui::Proceed;
+            },
+            .control = table,
+        });
+        (void)lay_out(*table, 400.0f, 300.0f);
+        REQUIRE(table->group_keys().at(0) == "Small");
+        ui::testing::set_focused(*table, true);
+        table->set_selected_row(0); // "a", 10
+        table->set_current_column(0);
+        table->handle_key(key_down(Key::F2));
+        REQUIRE(table->is_editing());
+        table->handle_text("25");
+        table->handle_key(key_down(Key::Enter));
+        CHECK_FALSE(table->is_editing());
+        CHECK(table->group_keys().at(0) == "Big");
+        REQUIRE(table->group_count() == 1);
+        CHECK(table->group_size(0) == 3);
+    };
+    SECTION("Property")
+    {
+        Property<std::vector<Item>> items{std::vector<Item>{{"a", 10}, {"b", 20}, {"c", 30}}};
+        check(ui::bind(items));
+    }
+    SECTION("Plain vector")
+    {
+        check(std::vector<Item>{{"a", 10}, {"b", 20}, {"c", 30}});
+    }
+}
+
+TEST_CASE("A replaced or edited item is filtered again without live shaping", "[data-grid][spec][filter]")
+{
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}};
+    ui::Control<ui::TableView<Item>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+        .items   = ui::bind(items),
+        .columns = {{.header = "Size", .width = 100.0f, .text = [](const Item& i) { return std::to_string(i.size); }}},
+        .read_only = false,
+        .filter    = [](const Item& i) { return i.size >= 0; },
+        .on_cell_edited =
+            [](const TableViewCellEditedArgs<Item>& args)
+        {
+            args.item.size = std::stoi(args.text);
+            return ui::Proceed;
+        },
+        .control = table,
+    });
+    (void)lay_out(*table, 400.0f, 300.0f);
+    REQUIRE_FALSE(table->live_shaping());
+
+    items.replace(1, Item{"b", -1});
+    CHECK(table->position_of_row(1) == std::nullopt);
+    items.replace(1, Item{"b", 20});
+    CHECK(table->position_of_row(1) == 1);
+
+    ui::testing::set_focused(*table, true);
+    table->set_selected_row(2);
+    table->set_current_column(0);
+    table->handle_key(key_down(Key::F2));
+    REQUIRE(table->is_editing());
+    table->handle_text("-5");
+    table->handle_key(key_down(Key::Enter));
+    CHECK(table->position_of_row(2) == std::nullopt);
+    CHECK(table->selected_row() == std::nullopt);
+}
+
+TEST_CASE("Removing the edited item drops the rows the edit held without shaping them on their old indices",
+          "[data-grid][spec][filter][edit]")
+{
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}, Item{"d", 40}};
+    ui::Control<ui::TableView<Item>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+        .items          = ui::bind(items),
+        .columns        = {{.header = "Name", .width = 100.0f, .text = [](const Item& i) { return i.name; }}},
+        .selection_mode = SelectionMode::Extended,
+        .read_only      = false,
+        .filter         = [](const Item& i) { return i.size >= 0; },
+        .control        = table,
+    });
+    (void)lay_out(*table, 400.0f, 300.0f);
+    ui::testing::set_focused(*table, true);
+    table->set_selected_rows({1, 3});
+    table->set_current_column(0);
+    table->handle_key(key_down(Key::F2)); // edits "b"
+    REQUIRE(table->editing_row() == 1);
+    items.replace(3, Item{"d", 41}); // held still by the edit
+
+    std::vector<std::optional<std::size_t>> changes;
+    table->on_selection_changed([&](std::optional<std::size_t> row) { changes.push_back(row); });
+    items.erase(1);
+    CHECK_FALSE(table->is_editing());
+    CHECK(table->selected_rows() == std::vector<std::size_t>{2}); // "d"
+    CHECK(changes.size() == 1);
+}
+
+TEST_CASE("An edit kept open through a collection change commits when the filter now hides its row",
+          "[data-grid][spec][filter][edit]")
+{
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}};
+    ui::Control<ui::TableView<Item>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+        .items     = ui::bind(items),
+        .columns   = {{.header = "Name", .width = 100.0f, .text = [](const Item& i) { return i.name; }}},
+        .read_only = false,
+        .filter    = [](const Item& i) { return i.size >= 0; },
+        .on_cell_edited =
+            [](const TableViewCellEditedArgs<Item>& args)
+        {
+            args.item.name = args.text;
+            return ui::Proceed;
+        },
+        .control = table,
+    });
+    (void)lay_out(*table, 400.0f, 300.0f);
+    ui::testing::set_focused(*table, true);
+    table->set_selected_row(1);
+    table->set_current_column(0);
+    table->handle_key(key_down(Key::F2));
+    REQUIRE(table->editing_row() == 1);
+    table->handle_text("bee");
+    (void)items.replace(1, Item{"b", -1}); // held still by the edit
+    REQUIRE(table->is_editing());
+
+    (void)items.push_back(Item{"e", 50}); // filters every row again
+    CHECK_FALSE(table->is_editing());
+    CHECK(table->position_of_row(1) == std::nullopt);
+    CHECK(items[1].name == "bee");
+}
+
+TEST_CASE("Tab from an edit whose commit hides the row and adds rows above goes on to the next row",
+          "[data-grid][spec][filter][edit]")
+{
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}};
+    ui::Control<ui::TableView<Item>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+        .items   = ui::bind(items),
+        .columns = {{.header = "Name", .width = 100.0f, .text = [](const Item& i) { return i.name; }},
+                    {.header = "Size", .width = 100.0f, .text = [](const Item& i) { return std::to_string(i.size); }}},
+        .read_only = false,
+        .filter    = [](const Item& i) { return i.size >= 0; },
+        .on_cell_edited =
+            [](const TableViewCellEditedArgs<Item>& args)
+        {
+            args.item.size = -1; // the filter hides it now
+            return ui::Proceed;
+        },
+        .control = table,
+    });
+    // Something else watching the items logs each edit as two new items at the top.
+    bool               logging = true;
+    const Subscription log     = items.observe(
+        [&](const CollectionChange& change)
+        {
+            if (change.kind == CollectionChangeKind::Replaced && std::exchange(logging, false))
+            {
+                items.insert(0, Item{"log 1", 1});
+                items.insert(0, Item{"log 2", 2});
+            }
+        });
+    (void)lay_out(*table, 400.0f, 300.0f);
+    ui::testing::set_focused(*table, true);
+    table->set_selected_row(1);
+    table->set_current_column(0);
+    table->handle_key(key_down(Key::F2)); // edits "b"
+    REQUIRE(table->editing_row() == 1);
+
+    table->handle_key(key_down(Key::Tab));
+    REQUIRE(table->is_editing());
+    CHECK(table->editing_row() == 4); // "c"
+    CHECK(table->editing_column() == 0);
+}
+
+TEST_CASE("With live shaping the keyboard's row pulls the view along only while it is in view", "[data-grid]")
+{
+    TableViewControl                      grid;
+    std::vector<std::vector<std::string>> rows;
+    for (int i = 0; i < 50; ++i)
+    {
+        rows.push_back({std::to_string(i + 100)});
+    }
+    grid.set_columns({{.header = "Value", .width = 100.0f}});
+    grid.set_rows(std::move(rows));
+    grid.set_row_height(20.0f);
+    grid.set_live_shaping(true);
+    REQUIRE(grid.sort_by_column(0, TableViewSortDirection::Ascending));
+    const Rect bounds = lay_out(grid, 300.0f, 200.0f);
+    grid.set_selected_row(0);
+
+    // In view, the row is followed to its new place at the end.
+    grid.update_row(0, {"999"});
+    CHECK(grid.position_of_row(0) == 49);
+    CHECK(grid.scroll_offset() > 0.0f);
+
+    // Scrolled away from, it moves without taking the view along.
+    PointerEvent wheel{{bounds.left() + 50.0f, bounds.top() + 100.0f}, PointerButton::None, PointerAction::Wheel, -120.0f};
+    for (int i = 0; i < 20; ++i)
+    {
+        (void)grid.handle_wheel(wheel); // back to the top
+    }
+    (void)lay_out(grid, 300.0f, 200.0f);
+    REQUIRE(grid.scroll_offset() == 0.0f);
+    grid.update_row(0, {"998"});
+    CHECK(grid.position_of_row(0) == 49);
+    CHECK(grid.scroll_offset() == 0.0f);
+}
+
+TEST_CASE("Live shaping turned on during an edit sorts the rows when the edit is canceled", "[data-grid][edit]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Value", .width = 100.0f}});
+    grid.set_rows({{"1"}, {"2"}, {"3"}});
+    REQUIRE(grid.sort_by_column(0, TableViewSortDirection::Ascending));
+    grid.set_read_only(false);
+    (void)lay_out(grid, 300.0f, 200.0f);
+    ui::testing::set_focused(grid, true);
+    grid.update_row(0, {"9"}); // stays where it is without live shaping
+    REQUIRE(grid.position_of_row(0) == 0);
+
+    grid.set_selected_row(1);
+    grid.handle_key(key_down(Key::F2));
+    REQUIRE(grid.is_editing());
+    grid.set_live_shaping(true);
+    CHECK(grid.position_of_row(0) == 0); // the edit holds the rows still
+    REQUIRE(grid.cancel_edit());
+    CHECK(grid.position_of_row(0) == 2);
+}
+
+TEST_CASE("With live shaping Tab edits the cell after the row's new place", "[data-grid][spec][edit]")
+{
+    ObservableVector<Item>           items{Item{"a", 10}, Item{"b", 20}, Item{"c", 30}, Item{"d", 40}};
+    ui::Control<ui::TableView<Item>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Item>{
+        .items        = ui::bind(items),
+        .columns      = {{.header = "Name", .width = 100.0f, .text = [](const Item& i) { return i.name; }},
+                         {.header  = "Size",
+                          .width   = 100.0f,
+                          .text    = [](const Item& i) { return std::to_string(i.size); },
+                          .compare = [](const Item& a, const Item& b) { return a.size <=> b.size; }}},
+        .read_only    = false,
+        .live_shaping = true,
+        .filter       = [](const Item& i) { return i.size >= 0; },
+        .on_cell_edited =
+            [](const TableViewCellEditedArgs<Item>& args)
+        {
+            if (args.column == 1)
+            {
+                args.item.size = std::stoi(args.text);
+            }
+            return ui::Proceed;
+        },
+        .control = table,
+    });
+    (void)lay_out(*table, 400.0f, 300.0f);
+    REQUIRE(table->sort_by_column(1, TableViewSortDirection::Ascending));
+    ui::testing::set_focused(*table, true);
+    table->set_selected_row(0); // "a", 10
+    table->set_current_column(1);
+
+    table->handle_key(key_down(Key::F2));
+    table->handle_text("25");
+    table->handle_key(key_down(Key::Tab)); // "a" moves between "b" and "c"; next comes "c"'s name
+    REQUIRE(table->is_editing());
+    CHECK(table->editing_row() == 2);
+    CHECK(table->editing_column() == 0);
+
+    // A row the filter hides passes Tab on to the row after it.
+    (void)table->cancel_edit();
+    table->set_selected_row(1); // "b", 20, at position 0
+    table->set_current_column(1);
+    table->handle_key(key_down(Key::F2));
+    table->handle_text("-1");
+    table->handle_key(key_down(Key::Tab));
+    REQUIRE(table->is_editing());
+    CHECK(table->editing_row() == 0); // "a", now first
+    CHECK(table->editing_column() == 0);
 }
 
 TEST_CASE("TableView keeps the selection on the same items across ObservableVector edits", "[data-grid][spec]")

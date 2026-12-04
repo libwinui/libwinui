@@ -16,6 +16,7 @@
 #include "winui/ui/spec/Spec.hpp"
 #include "winui/ui/text/Text.hpp"
 #include "winui/ui/themes/Theme.hpp"
+#include "winui/ui/themes/ThemeSource.hpp"
 
 #include <memory>
 #include <optional>
@@ -224,6 +225,39 @@ TEST_CASE("A chevron pushed past a narrow lead column takes no clicks in the nex
     CHECK(grid.selected_row() == 3); // a press in the Kind cell
 }
 
+TEST_CASE("A tree row's template cell and editor start past its indent and chevron", "[data-grid][tree][template][edit]")
+{
+    TableViewControl grid;
+    fill_tree(grid);
+    grid.set_row_expanded(0, true); // Projects, one level deep
+    grid.set_cell_factory([](std::size_t, std::size_t column) -> std::unique_ptr<Element>
+                          { return column == 0 ? std::make_unique<TextControl>("cell") : nullptr; });
+
+    // A theme that gives a template cell the whole cell still keeps the indent and chevron clear.
+    static HeadlessTextMeasurer m;
+    const Theme                 luna = resolve_theme(ThemeRequest{.variant = ThemeVariant::Luna}, OsThemeSnapshot{});
+    (void)grid.measure({400.0f, 400.0f}, m, luna);
+    grid.arrange({0, 0, 400.0f, 400.0f});
+    const Rect inner = grid.bounds().inset(Thickness{1.0f});
+    REQUIRE(grid.cell_element(1, 0) != nullptr);
+    CHECK(grid.cell_element(1, 0)->bounds().left() == inner.left() + 16.0f + 24.0f);
+    CHECK(grid.cell_element(1, 0)->bounds().width == 200.0f - 16.0f - 24.0f);
+    CHECK(grid.cell_element(0, 0)->bounds().left() == inner.left() + 24.0f);
+
+    // The editor opens past them too, in every theme.
+    grid.set_cell_factory({});
+    grid.set_read_only(false);
+    (void)lay_out(grid);
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(1);
+    grid.set_current_column(0);
+    grid.handle_key(key(Key::F2));
+    REQUIRE(grid.is_editing());
+    (void)lay_out(grid);
+    CHECK(grid.editor()->bounds().left() == inner.left() + 16.0f + 24.0f);
+    CHECK(grid.editor()->bounds().width == 200.0f - 16.0f - 24.0f);
+}
+
 TEST_CASE("Right expands, Left collapses then goes to the parent, and * expands everything", "[data-grid][tree][input]")
 {
     TableViewControl grid;
@@ -255,6 +289,35 @@ TEST_CASE("Right expands, Left collapses then goes to the parent, and * expands 
     grid.set_row_expanded(0, false);
     grid.handle_key(key(Key::ArrowDown));
     CHECK(grid.selected_row() == 5); // Pictures, the row after Documents
+}
+
+TEST_CASE("In an editable tree Left and Right work the tree on the first column and move the column elsewhere",
+          "[data-grid][tree][input][edit]")
+{
+    TableViewControl grid;
+    fill_tree(grid);
+    grid.set_read_only(false);
+    (void)lay_out(grid);
+    ui::testing::set_focused(grid, true);
+    grid.set_selected_row(0);
+    grid.set_current_column(0);
+
+    grid.handle_key(key(Key::ArrowRight)); // the first column: expands Documents
+    CHECK(grid.is_row_expanded(0));
+    CHECK(grid.current_column() == 0);
+    grid.handle_key(key(Key::ArrowRight)); // nothing more to expand: on to Kind
+    CHECK(grid.current_column() == 1);
+    grid.handle_key(key(Key::ArrowLeft)); // Kind is no tree column: back to Name
+    CHECK(grid.current_column() == 0);
+    CHECK(grid.is_row_expanded(0));
+    grid.handle_key(key(Key::ArrowLeft)); // on Name again: collapses
+    CHECK_FALSE(grid.is_row_expanded(0));
+
+    // Moving the column first from a collapsed parent row.
+    grid.set_current_column(1);
+    grid.handle_key(key(Key::ArrowLeft));
+    CHECK(grid.current_column() == 0);
+    CHECK_FALSE(grid.is_row_expanded(0));
 }
 
 TEST_CASE("A tree row with children expands and collapses through automation", "[data-grid][tree][automation]")
@@ -398,4 +461,184 @@ TEST_CASE("The TableView spec builds a tree from row_key and parent_key, filters
     nested   = false;
     filtered = false;
     CHECK(shown(*table) == std::vector<std::string>{"Alpha 1", "Alpha 2", "Alpha", "Bravo 1", "Bravo"});
+}
+
+TEST_CASE("A cell edit moves its row in a TableView tree over a copied source", "[data-grid][tree][spec][edit]")
+{
+    Property<std::vector<Node>> items{
+        std::vector<Node>{Node{1, 0, "Alpha"}, Node{2, 1, "Alpha 1"}, Node{3, 0, "Bravo"}}};
+    ui::Control<ui::TableView<Node>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Node>{
+        .items = ui::bind(items),
+        .columns = {name_column(), {.header = "Parent", .text = [](const Node& n) { return std::to_string(n.parent); }}},
+        .read_only    = false,
+        .live_shaping = true,
+        .row_key      = [](const Node& n) { return std::to_string(n.id); },
+        .parent_key   = [](const Node& n) { return n.parent == 0 ? std::string{} : std::to_string(n.parent); },
+        .on_cell_edited =
+            [](const TableViewCellEditedArgs<Node>& args)
+        {
+            if (args.column == 1)
+            {
+                args.item.parent = std::stoi(args.text);
+            }
+            return ui::Proceed;
+        },
+        .control = table,
+    });
+    (void)lay_out(*table);
+    ui::testing::set_focused(*table, true);
+    REQUIRE(table->parent_of_row(1) == 0);
+    table->expand_all_rows();
+    table->set_selected_row(1); // Alpha 1, under Alpha
+    table->set_current_column(1);
+    table->handle_key(key(Key::F2));
+    REQUIRE(table->is_editing());
+    table->handle_text("3");
+    table->handle_key(key(Key::Enter));
+    CHECK_FALSE(table->is_editing());
+    CHECK(table->parent_of_row(1) == 2); // now under Bravo
+    CHECK(items.get()[1].parent == 3);
+}
+
+TEST_CASE("An item inserted into a TableView tree keeps the keyboard on its row", "[data-grid][tree][spec]")
+{
+    ObservableVector<Node>           items{Node{1, 0, "Alpha"}, Node{2, 1, "Alpha 1"}, Node{3, 0, "Bravo"}};
+    ui::Control<ui::TableView<Node>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Node>{
+        .items          = items,
+        .columns        = {name_column()},
+        .selection_mode = SelectionMode::Multiple,
+        .row_key        = [](const Node& n) { return std::to_string(n.id); },
+        .parent_key     = [](const Node& n) { return n.parent == 0 ? std::string{} : std::to_string(n.parent); },
+        .control        = table,
+    });
+    (void)lay_out(*table);
+    ui::testing::set_focused(*table, true);
+    REQUIRE(shown(*table) == std::vector<std::string>{"Alpha", "Bravo"}); // Alpha starts collapsed
+    table->set_selected_rows({2});                                        // the keyboard on Bravo
+    table->set_selected_rows({});
+
+    // The new keys belong to the new rows: read against the old ones, Bravo's index would name
+    // the hidden Alpha 1 and send the keyboard up to Alpha.
+    (void)items.insert(0, Node{4, 0, "Charlie"});
+    table->handle_key(key(Key::Space)); // selects the keyboard's row
+    CHECK(table->selected_rows() == std::vector<std::size_t>{3});
+}
+
+TEST_CASE("An edit that moves its row under a collapsed parent runs on_cell_edited once",
+          "[data-grid][tree][edit][spec]")
+{
+    ObservableVector<Node>           items{Node{1, 0, "Alpha"}, Node{2, 1, "Alpha 1"}, Node{3, 0, "Bravo"}};
+    int                              edits = 0;
+    ui::Control<ui::TableView<Node>> table;
+    std::unique_ptr<Element>         node = ui::build(ui::TableView<Node>{
+        .items = items,
+        .columns = {name_column(), {.header = "Parent", .text = [](const Node& n) { return std::to_string(n.parent); }}},
+        .read_only  = false,
+        .row_key    = [](const Node& n) { return std::to_string(n.id); },
+        .parent_key = [](const Node& n) { return n.parent == 0 ? std::string{} : std::to_string(n.parent); },
+        .on_cell_edited =
+            [&edits](const TableViewCellEditedArgs<Node>& args)
+        {
+            ++edits;
+            args.item.parent = std::stoi(args.text);
+            return ui::Proceed;
+        },
+        .control = table,
+    });
+    (void)lay_out(*table);
+    ui::testing::set_focused(*table, true);
+    REQUIRE(shown(*table) == std::vector<std::string>{"Alpha", "Bravo"}); // Alpha starts collapsed
+    table->set_selected_rows({2});
+    table->set_current_column(1);
+    table->handle_key(key(Key::F2));
+    REQUIRE(table->is_editing());
+    table->handle_text("1");
+    table->handle_key(key(Key::Enter));
+
+    // Bravo moves under the collapsed Alpha and the edit closes there, asked about once.
+    CHECK(edits == 1);
+    CHECK_FALSE(table->is_editing());
+    CHECK(items[2].parent == 1);
+    CHECK(table->parent_of_row(2) == 0);
+    CHECK(shown(*table) == std::vector<std::string>{"Alpha"});
+}
+
+TEST_CASE("New parent keys or turning the tree on close an edit whose row they hide", "[data-grid][tree][edit]")
+{
+    TableViewControl grid;
+    fill_tree(grid);
+    grid.set_read_only(false);
+    (void)lay_out(grid);
+    ui::testing::set_focused(grid, true);
+    const auto edit = [&grid](std::size_t row, const char* text)
+    {
+        grid.set_selected_row(row);
+        grid.set_current_column(1);
+        grid.handle_key(key(Key::F2));
+        REQUIRE(grid.is_editing());
+        grid.handle_text(text);
+    };
+
+    // Readme moves under the collapsed Documents: the edit closes and keeps its text.
+    edit(7, "Notes");
+    grid.set_row_parents({"1", "2", "3", "4", "5", "6", "7", "8"}, {"", "1", "2", "2", "1", "", "6", "1"});
+    CHECK_FALSE(grid.is_editing());
+    CHECK(grid.rows()[7][1] == "Notes");
+
+    // Beach shows while the rows are flat and hides under Pictures when the tree comes back.
+    grid.set_hierarchy_enabled(false);
+    edit(6, "Photo");
+    grid.set_hierarchy_enabled(true);
+    CHECK_FALSE(grid.is_editing());
+    CHECK(grid.rows()[6][1] == "Photo");
+}
+
+TEST_CASE("A row the filter hides is never selected", "[data-grid][filter]")
+{
+    TableViewControl grid;
+    grid.set_columns({{.header = "Name", .width = 100.0f}});
+    grid.set_rows({{"a"}, {"b"}, {"c"}});
+    grid.set_selection_mode(SelectionMode::Multiple);
+    grid.set_row_filter([](std::size_t row) { return row != 1; });
+    int changes = 0;
+    grid.on_selection_changed([&changes](std::optional<std::size_t>) { ++changes; });
+
+    grid.set_selected_rows({1, 2});
+    CHECK(grid.selected_rows() == std::vector<std::size_t>{2});
+    grid.set_selected_row(1); // clears the selection
+    CHECK(grid.selected_rows().empty());
+    CHECK(changes == 2);
+    grid.set_selected_rows({1});
+    CHECK(grid.selected_rows().empty());
+    CHECK(changes == 2);
+}
+
+TEST_CASE("A parent the filter showed only for a row under it leaves the selection with the tree",
+          "[data-grid][tree][filter]")
+{
+    TableViewControl grid;
+    fill_tree(grid);
+    grid.set_selection_mode(SelectionMode::Multiple);
+    grid.set_row_filter([](std::size_t row) { return row == 6; }); // Beach, under Pictures
+    grid.set_selected_rows({5, 6});
+    REQUIRE(grid.selected_rows() == std::vector<std::size_t>{5, 6});
+    int changes = 0;
+    grid.on_selection_changed([&changes](std::optional<std::size_t>) { ++changes; });
+
+    // Flat rows have no parent to show: Pictures hides and leaves the selection.
+    grid.set_hierarchy_enabled(false);
+    CHECK_FALSE(grid.row_shown_by_filter(5));
+    CHECK(grid.selected_rows() == std::vector<std::size_t>{6});
+    CHECK(changes == 1);
+
+    // The same when new parent keys make Beach a top-level row.
+    grid.set_hierarchy_enabled(true);
+    grid.set_selected_rows({5, 6});
+    REQUIRE(grid.selected_rows() == std::vector<std::size_t>{5, 6});
+    grid.set_row_parents({"1", "2", "3", "4", "5", "6", "7", "8"}, {"", "1", "2", "2", "1", "", "", ""});
+    CHECK_FALSE(grid.row_shown_by_filter(5));
+    CHECK(grid.selected_rows() == std::vector<std::size_t>{6});
+    CHECK(changes == 3);
 }
