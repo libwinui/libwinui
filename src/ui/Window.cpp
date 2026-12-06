@@ -172,7 +172,9 @@ void Window::sync_automation()
     {
         // A list that builds its rows again on every layout hands over a new node for the same
         // item: one with the role and name of the node that went is that item, not a move.
-        const bool rebuilt = node != nullptr && tracker.had_focus && tracker.focus.get() == nullptr &&
+        // The node that went may still be alive until the layout or input that dropped it is done.
+        const Element* const before = tracker.focus.get();
+        const bool rebuilt = node != nullptr && tracker.had_focus && (before == nullptr || before->window() != this) &&
                              node->automation_role() == tracker.role &&
                              automation_value(*node, AutomationProperty::Name) == tracker.state[0];
         tracker.focus.reset(node);
@@ -1155,6 +1157,9 @@ void Window::theme_changed()
 void Window::layout(Size client, const TextMeasurer& measurer)
 {
     LIBWINUI_TRACE_SPAN("layout");
+    // Laying out one element can let go of another the pass still holds (a repeater dropping a
+    // row, a popup's content dropping a later popup's owner); what is retired lives until the end.
+    const detail::RetireScope     retired;
     const detail::AnimationsScope animations{theme_.animations_enabled};
     // Nothing to lay out while iconic: the size a host reports for a minimized window is not one to
     // arrange the tree at.
@@ -1293,10 +1298,8 @@ void collect_layout_starts(Element& e, std::vector<Element*>& out)
 
 bool Window::relayout_from_dirty(Element& root, const TextMeasurer& measurer)
 {
-    // Laying out one start can let go of a later one (a repeater dropping a row that moved out of
-    // view); what is retired meanwhile lives until the loop is done, detached from the tree.
-    const detail::RetireScope retired;
-    std::vector<Element*>     starts;
+    // A start that laying out another one let go of is detached by then (layout()'s RetireScope)
+    std::vector<Element*> starts;
     collect_layout_starts(root, starts);
     for (Element* start : starts)
     {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "winui/core/DirtyFlags.hpp"
 #include "winui/core/Geometry.hpp"
 #include "winui/core/Input.hpp"
 #include "winui/render/Renderer.hpp"
@@ -13,6 +14,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -94,6 +96,82 @@ PointerEvent press(Point p)
     }
     return count;
 }
+
+// Popup content whose layout lets go of the ListOwner inside it once armed, the way a repeater in a
+// flyout drops a row.
+class DroppingPanel final : public Element
+{
+public:
+    DroppingPanel() : child_(std::make_unique<ListOwner>())
+    {
+        set_parent_of(*child_, this);
+    }
+    [[nodiscard]] ListOwner* inner() const
+    {
+        return child_.get();
+    }
+    void arm()
+    {
+        armed_ = true;
+        mark_dirty(DirtyFlags::Layout);
+    }
+    void for_each_child(ChildVisitor visit) const override
+    {
+        if (child_)
+        {
+            visit(*child_);
+        }
+    }
+
+protected:
+    [[nodiscard]] Size measure_override(Size available, const MeasureContext& context) const override
+    {
+        return child_ ? child_->measure(available, context) : Size{100.0f, 20.0f};
+    }
+    void arrange_override(const Rect& final_rect, const ArrangeContext&) override
+    {
+        if (armed_)
+        {
+            detail::retire(std::move(child_));
+        }
+        if (child_)
+        {
+            child_->arrange(final_rect);
+        }
+    }
+    void render_override(Renderer&, const RenderContext&) const override
+    {
+    }
+
+private:
+    std::unique_ptr<ListOwner> child_;
+    bool                       armed_ = false;
+};
+
+class ShelfOwner final : public Element
+{
+public:
+    void show()
+    {
+        open_popup({.content = &panel_, .placement = PopupPlacement::Below});
+    }
+    [[nodiscard]] DroppingPanel& panel()
+    {
+        return panel_;
+    }
+
+protected:
+    [[nodiscard]] Size measure_override(Size, const MeasureContext&) const override
+    {
+        return {100.0f, 20.0f};
+    }
+    void render_override(Renderer&, const RenderContext&) const override
+    {
+    }
+
+private:
+    DroppingPanel panel_;
+};
 
 struct Fixture
 {
@@ -222,4 +300,23 @@ TEST_CASE("Sending the same request again asks for no layout", "[popup][open-pop
     f.owner->anchor_rect = Rect{0.0f, 0.0f, 50.0f, 10.0f};
     f.owner->show();
     CHECK(f.owner->is_dirty(DirtyFlags::Layout));
+}
+
+TEST_CASE("An owner that placing another popup let go of has its own popup skipped", "[popup][open-popup][lifetime]")
+{
+    HeadlessUI     ui     = create_headless();
+    CanvasControl* canvas = ui.window().set_content(std::make_unique<CanvasControl>());
+    ShelfOwner*    shelf  = canvas->add(std::make_unique<ShelfOwner>(), 50.0f, 40.0f);
+    shelf->show();
+    ui.layout({400, 300});
+    ListOwner* inner = shelf->panel().inner();
+    inner->show();
+    ui.layout({401, 300}); // a popup's own content changing asks for no layout
+    REQUIRE(drawn_lists(ui.window()) == 1);
+
+    const ElementWatch watch{inner};
+    shelf->panel().arm();
+    ui.layout({402, 300});
+    CHECK_FALSE(watch);
+    CHECK(drawn_lists(ui.window()) == 0);
 }
