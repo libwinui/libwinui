@@ -2,6 +2,7 @@
 include(${PROJECT_SOURCE_DIR}/cmake/Catch2.cmake)
 
 add_executable(winui_tests
+    no_error_dialogs.cpp
     test_geometry.cpp
     test_render.cpp
     test_bevel.cpp
