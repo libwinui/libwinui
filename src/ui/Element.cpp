@@ -578,10 +578,14 @@ thread_local std::uint64_t removed_elements_on_thread = 0;
 namespace detail
 {
 void forget_routed(const Element* e); // the pointer routing below
+bool retire_scope_open() noexcept;    // retire() below
 } // namespace detail
 
 Element::~Element()
 {
+    // Destroyed still in a window during a dispatch, tick or layout, while whatever walks the tree
+    // may hold it: a container lets go of a child through detail::retire().
+    assert(!detail::retire_scope_open() || window() == nullptr);
     ++removed_elements_on_thread;
     if (routed_)
     {
@@ -2820,6 +2824,11 @@ Retired& retired()
     return state;
 }
 } // namespace
+
+bool retire_scope_open() noexcept
+{
+    return retired().depth > 0;
+}
 
 void retire(std::unique_ptr<Element> element)
 {
