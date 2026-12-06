@@ -11,6 +11,7 @@
 #include "winui/ui/dialogs/Dialog.hpp"
 #include "winui/ui/hosting/ContentHost.hpp"
 #include "winui/ui/input/Button.hpp"
+#include "winui/ui/input/RadioButtons.hpp"
 #include "winui/ui/menus/CommandBar.hpp"
 #include "winui/ui/navigation/NavigationShell.hpp"
 #include "winui/ui/navigation/Tabs.hpp"
@@ -22,10 +23,12 @@
 #include "winui/ui/text/Text.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <cstddef>
 
 using namespace ui;
 using namespace ui::testing;
@@ -420,4 +423,32 @@ TEST_CASE("a dialog button may replace itself from its own click", "[window][lif
     stage.click(first.get());
     CHECK(alive_in_handler);
     CHECK(first.get() == nullptr);
+}
+
+TEST_CASE("a radio button's selection handler may replace the items", "[window][lifetime]")
+{
+    Stage                stage;
+    ElementWatch         clicked;
+    bool                 alive_in_handler = false;
+    RadioButtonsControl* radios           = nullptr;
+    auto                 owned            = std::make_unique<RadioButtonsControl>();
+    radios                                = owned.get();
+    radios->set_items({"Small", "Large"});
+    radios->on_selection_changed(
+        [&](std::optional<std::size_t> index)
+        {
+            if (index == 1)
+            {
+                radios->set_items({"Tiny", "Huge"});
+                alive_in_handler = clicked.get() != nullptr;
+            }
+        });
+    stage.window.set_content(std::move(owned));
+    stage.layout();
+    clicked.reset(radios->item(1));
+    stage.click(radios->item(1));
+    CHECK(alive_in_handler);
+    CHECK(clicked.get() == nullptr);
+    REQUIRE(radios->item_count() == 2);
+    CHECK(radios->item(1)->text() == "Huge");
 }

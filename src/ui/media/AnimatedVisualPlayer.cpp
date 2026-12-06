@@ -92,8 +92,13 @@ void AnimatedVisualPlayerControl::show_fallback(bool fallen_back)
 
 Element* AnimatedVisualPlayerControl::set_fallback_content(std::unique_ptr<Element> content)
 {
+    // Retired, as a button inside the old fallback content may be what replaces it
+    for (std::unique_ptr<Element>& child : children_)
+    {
+        detail::retire(std::move(child));
+    }
     children_.clear();
-    fallback_.reset();
+    detail::retire(std::move(fallback_));
     if (!content)
     {
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);

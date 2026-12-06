@@ -3650,6 +3650,7 @@ void Window::resolve_pending_modal_close()
         on_closed = std::move(dialog->on_closed_);
         result    = dialog->result_;
     }
+    release_root(*closed);
     closed.reset();
     if (on_closed)
     {

@@ -50,7 +50,7 @@ void NavigationFrameControl::settle_leaving()
         leaving_->run_transition({});
         leaving_->set_hit_test_visible(true);
     }
-    leaving_owned_.reset();
+    detail::retire(std::move(leaving_owned_));
     leaving_ = nullptr;
 }
 
@@ -245,7 +245,7 @@ void NavigationFrameControl::tick_override(Duration delta)
         {
             // The exit has played: gone, or left on its stack entry if that one caches it.
             leaving_->set_hit_test_visible(true);
-            leaving_owned_.reset();
+            detail::retire(std::move(leaving_owned_)); // the tick is still walking the tree
             leaving_ = nullptr;
             mark_dirty(DirtyFlags::Visual);
         }

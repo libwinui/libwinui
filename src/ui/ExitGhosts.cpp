@@ -113,7 +113,16 @@ bool ExitGhosts::advance(Duration delta)
     {
         ghost.elapsed += animation_delta(delta);
     }
-    std::erase_if(ghosts_, [](const Ghost& ghost) { return ghost.elapsed >= ghost.storyboard.duration(); });
+    std::erase_if(ghosts_,
+                  [](Ghost& ghost)
+                  {
+                      if (ghost.elapsed < ghost.storyboard.duration())
+                      {
+                          return false;
+                      }
+                      detail::retire(std::move(ghost.element)); // the tick is still walking the tree
+                      return true;
+                  });
     return true;
 }
 
