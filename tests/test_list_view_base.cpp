@@ -795,6 +795,39 @@ TEST_CASE("Dragging an item within a list reorders it", "[list-view-base][drag]"
     CHECK(reordered == std::vector<std::pair<std::size_t, std::size_t>>{{0, 3}});
 }
 
+TEST_CASE("A drop while the items still slide aside leaves every item in its cell", "[list-view-base][grid-view][drag]")
+{
+    HeadlessUI       ui   = create_headless();
+    auto             own  = std::make_unique<TileViewControl>();
+    TileViewControl* grid = own.get();
+    grid->set_item_template([](std::size_t) { return std::make_unique<Tile>(Size{96.0f, 60.0f}); });
+    grid->set_item_count(12);
+    grid->set_can_drag_items(true);
+    grid->set_can_reorder_items(true);
+    grid->set_allow_drop(true);
+    ui.window().set_content(std::move(own));
+    ui.layout({420.0f, 400.0f});
+
+    Window&     w    = ui.window();
+    const Point from = item_rect(*grid, 0).center();
+    ui::testing::seams(w).handle_pointer({from, PointerButton::Left, PointerAction::Down});
+    ui::testing::seams(w).handle_pointer({{from.x + 10.0f, from.y}, PointerButton::None, PointerAction::Move});
+    REQUIRE(DragDrop::active());
+    const Point to = item_rect(*grid, 6).center();
+    ui::testing::seams(w).handle_pointer({to, PointerButton::None, PointerAction::Move});
+    w.tick(100ms);
+    ui::testing::seams(w).handle_pointer({to, PointerButton::Left, PointerAction::Up});
+    REQUIRE_FALSE(DragDrop::active());
+
+    w.tick(300ms);
+    for (std::size_t i : grid->repeater()->realized_indices())
+    {
+        INFO("item " << i);
+        CHECK(grid->repeater()->try_get_element(i)->translation().x == 0.0f);
+        CHECK(grid->repeater()->try_get_element(i)->translation().y == 0.0f);
+    }
+}
+
 TEST_CASE("A drag held near the end of a list scrolls it, and stops at the end", "[list-view-base][drag]")
 {
     HeadlessUI       ui   = create_headless();
