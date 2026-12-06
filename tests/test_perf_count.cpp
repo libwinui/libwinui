@@ -11,6 +11,7 @@
 #include "winui/testing/PerfCounters.hpp"
 #include "winui/testing/TestRenderer.hpp"
 #include "winui/testing/WindowSeams.hpp"
+#include "winui/ui/containers/Border.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/input/CheckBox.hpp"
 #include "winui/ui/input/Slider.hpp"
@@ -166,6 +167,80 @@ TEST_CASE("A change inside a part its container does not list is laid out", "[pe
     Page fresh{100.0f};
     REQUIRE(page.label->bounds() == fresh.label->bounds());
     REQUIRE(page.below->bounds() == fresh.below->bounds());
+}
+
+namespace
+{
+// Lets go of its child once it is arranged somewhere new, as a repeater lets go of a row that
+// scrolled out.
+class Dropper final : public Element
+{
+public:
+    explicit Dropper(std::unique_ptr<Element> child) : child_(std::move(child))
+    {
+        set_parent_of(*child_, this);
+    }
+
+    void for_each_child(ChildVisitor visit) const override
+    {
+        if (child_)
+        {
+            visit(*child_);
+        }
+    }
+
+protected:
+    Size measure_override(Size available, const MeasureContext& context) const override
+    {
+        return child_ ? child_->measure(available, context) : Size{};
+    }
+    void arrange_override(const Rect& final_rect, const ArrangeContext&) override
+    {
+        if (placed_ && *placed_ != final_rect && child_)
+        {
+            detail::retire(std::move(child_));
+        }
+        placed_ = final_rect;
+        if (child_)
+        {
+            child_->arrange(final_rect);
+        }
+    }
+    void render_override(Renderer&, const RenderContext&) const override
+    {
+    }
+
+private:
+    std::unique_ptr<Element> child_;
+    std::optional<Rect>      placed_;
+};
+} // namespace
+
+TEST_CASE("A layout skips an element that laying out another one let go of", "[perf-count]")
+{
+    HeadlessUI   ui    = create_headless();
+    auto         inner = std::make_unique<StackControl>(Orientation::Vertical);
+    TextControl* above = inner->add(std::make_unique<TextControl>("Above"));
+    auto         owned = std::make_unique<TextControl>("Dropped");
+    TextControl* below = owned.get();
+    inner->add(std::make_unique<Dropper>(std::move(owned)));
+    auto frame = std::make_unique<BorderControl>();
+    frame->set_width(300.0f);
+    frame->set_height(300.0f);
+    frame->set_child(std::move(inner));
+    auto root = std::make_unique<StackControl>(Orientation::Vertical);
+    root->add(std::move(frame));
+    ui.window().set_content(std::move(root));
+    ui.layout(Client);
+    const ElementWatch watch{below};
+
+    // Both wait for the next layout. The taller one moves the other's parent, which lets go of it
+    // while it is still on the list to lay out.
+    above->set_height(100.0f);
+    below->set_text("Changed");
+    ui.layout(Client);
+    CHECK_FALSE(watch);
+    CHECK(above->bounds().height == 100.0f);
 }
 
 TEST_CASE("Changing an alignment arranges without measuring", "[perf-count]")
