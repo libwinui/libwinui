@@ -554,6 +554,11 @@ void ForEachControl::flush_graveyard()
 {
     if (dispatching_ == 0)
     {
+        // Retired, so a window laying out several elements keeps them alive until it's done
+        for (std::unique_ptr<Element>& element : graveyard_)
+        {
+            detail::retire(std::move(element));
+        }
         graveyard_.clear();
     }
 }

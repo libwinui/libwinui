@@ -1293,7 +1293,10 @@ void collect_layout_starts(Element& e, std::vector<Element*>& out)
 
 bool Window::relayout_from_dirty(Element& root, const TextMeasurer& measurer)
 {
-    std::vector<Element*> starts;
+    // Laying out one start can let go of a later one (a repeater dropping a row that moved out of
+    // view); what is retired meanwhile lives until the loop is done, detached from the tree.
+    const detail::RetireScope retired;
+    std::vector<Element*>     starts;
     collect_layout_starts(root, starts);
     for (Element* start : starts)
     {
