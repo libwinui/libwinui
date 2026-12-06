@@ -132,6 +132,17 @@ std::string first_automation_name(const Element& root)
     return {};
 }
 
+// A drop or a layout may still hold a row's content when the tree lets go of it
+template <typename Contents>
+void retire_tree_contents(Contents& contents)
+{
+    for (auto& entry : contents)
+    {
+        detail::retire(std::move(entry.second));
+    }
+    contents.clear();
+}
+
 } // namespace
 
 // ---- automation nodes ----
@@ -398,7 +409,7 @@ void TreeViewControl::structure_changed()
     hovered_row_ = detail::NoIndex;
     pressed_row_ = detail::NoIndex;
     ++tree_version_;
-    contents_.clear(); // node addresses may have moved
+    retire_tree_contents(contents_); // node addresses may have moved
     index_keys();
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
 }
@@ -524,7 +535,7 @@ void TreeViewControl::collect_selected(const std::vector<TreeNode>& nodes, std::
 void TreeViewControl::set_item_template(ItemTemplate item_template)
 {
     item_template_ = std::move(item_template);
-    contents_.clear();
+    retire_tree_contents(contents_);
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
 }
 
@@ -939,11 +950,14 @@ Size TreeViewControl::measure_override(Size available, const MeasureContext& con
     if (item_template_ && contents_.size() > rows.size())
     {
         std::erase_if(contents_,
-                      [&rows](const auto& entry)
+                      [&rows](auto& entry)
                       {
-                          return std::none_of(rows.begin(),
-                                              rows.end(),
-                                              [&](const VisibleRow& r) { return r.node == entry.first; });
+                          if (std::ranges::any_of(rows, [&](const VisibleRow& r) { return r.node == entry.first; }))
+                          {
+                              return false;
+                          }
+                          detail::retire(std::move(entry.second)); // the layout may still hold it
+                          return true;
                       });
     }
 

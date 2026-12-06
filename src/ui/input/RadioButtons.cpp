@@ -54,6 +54,11 @@ void RadioButtonsControl::set_items(std::vector<std::string> items)
     // Clear first, so a handler fired by it still sees the old items it might look up.
     set_selected_index(std::nullopt);
 
+    // Retired, as the click whose selection handler replaces them is still running through one
+    for (std::unique_ptr<RadioButtonControl>& item : items_)
+    {
+        detail::retire(std::move(item));
+    }
     items_.clear();
     items_.reserve(items.size());
     for (std::string& text : items)

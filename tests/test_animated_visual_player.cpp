@@ -7,11 +7,15 @@
 #include "winui/testing/ElementAccess.hpp"
 #include "winui/testing/HeadlessUI.hpp"
 #include "winui/testing/TestRenderer.hpp"
+#include "winui/testing/WindowSeams.hpp"
 #include "winui/ui/Element.hpp"
+#include "winui/ui/Window.hpp"
+#include "winui/ui/input/Button.hpp"
 #include "winui/ui/media/AnimatedVisualPlayer.hpp"
 #include "winui/ui/media/Icon.hpp"
 #include "winui/ui/panels/Spacer.hpp"
 #include "winui/ui/panels/Stack.hpp"
+#include "winui/ui/text/Text.hpp"
 #include "winui/ui/themes/Theme.hpp"
 
 #include <memory>
@@ -387,6 +391,35 @@ TEST_CASE("An unavailable source shows the fallback content instead", "[animated
     REQUIRE_FALSE(player.is_fallen_back());
     REQUIRE(player.is_playing());
     REQUIRE(player.fallback_content() == fallback);
+}
+
+TEST_CASE("A button in the fallback content may replace it from its own click", "[animated-visual-player][fallback]")
+{
+    HeadlessTextMeasurer         measurer;
+    Window                       window;
+    UnavailableSource            broken;
+    auto                         owned  = std::make_unique<AnimatedVisualPlayerControl>();
+    AnimatedVisualPlayerControl* player = owned.get();
+    ElementWatch                 button;
+    bool                         alive_in_handler = false;
+    auto                         retry            = std::make_unique<ButtonControl>("Retry");
+    retry->on_click(
+        [&]
+        {
+            player->set_fallback_content(std::make_unique<TextControl>("Still unavailable"));
+            alive_in_handler = button.get() != nullptr;
+        });
+    button.reset(player->set_fallback_content(std::move(retry)));
+    player->set_source(&broken);
+    window.set_content(std::move(owned));
+    window.layout({200.0f, 200.0f}, measurer);
+
+    const Point at = button.get()->bounds().center();
+    seams(window).handle_pointer({at, PointerButton::Left, PointerAction::Down});
+    seams(window).handle_pointer({at, PointerButton::Left, PointerAction::Up});
+    CHECK(alive_in_handler);
+    CHECK(button.get() == nullptr);
+    CHECK(dynamic_cast<TextControl*>(player->fallback_content()) != nullptr);
 }
 
 TEST_CASE("render fits the source's natural size into bounds per stretch and forwards progress",

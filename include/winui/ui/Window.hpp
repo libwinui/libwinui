@@ -1496,6 +1496,15 @@ private:
             root.notify_window(true);
         }
     }
+    // A root the window lets go of is out of it before it is destroyed.
+    inline void release_root(Element& root) const
+    {
+        if (root.window_ == this)
+        {
+            root.window_ = nullptr;
+            root.notify_window(false);
+        }
+    }
 
     mutable VisualTree visual_tree_;
     mutable bool       visual_tree_stale_ = true;

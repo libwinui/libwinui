@@ -4211,7 +4211,12 @@ Size TableViewControl::measure_override(Size outer, const MeasureContext& contex
 void TableViewControl::arrange_override(const Rect& outer, const ArrangeContext&)
 {
     const Rect final_rect = outer.inset(Thickness{BorderThickness});
-    retired_.clear(); // the layout pass Window refreshes its tab ring and popups after
+    // Retired, so the layout pass and the tab ring and popups Window refreshes after it are done with them
+    for (std::unique_ptr<Element>& element : retired_)
+    {
+        detail::retire(std::move(element));
+    }
+    retired_.clear();
     const float columns_room = std::max(0.0f, final_rect.width - list_->right_gutter());
     resolve_columns(columns_room);
     horizontal_offset_ = std::clamp(horizontal_offset_, 0.0f, std::max(0.0f, content_width() - columns_room));
