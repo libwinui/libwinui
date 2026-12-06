@@ -339,6 +339,23 @@ TEST_CASE("a Vector3Transition animates only its components; the rest snap", "[a
     CHECK_THAT(rect->current_translation().x, WithinAbs(100.0f, 1e-4));
 }
 
+TEST_CASE("a value set without a transition stops one still running and stays", "[animation]")
+{
+    Host              host;
+    RectangleControl* rect = host.show(square(50.0f));
+    rect->set_translation_transition(Vector3Transition{240ms});
+    rect->set_translation(Vector3{100.0f, 0.0f, 0.0f});
+    host.run(100.0);
+
+    rect->set_translation_transition(std::nullopt);
+    rect->set_translation(Vector3{});
+    CHECK(rect->current_translation().x == 0.0f);
+    CHECK_FALSE(rect->is_animating(AnimatedProperty::Translation));
+    host.run(300.0);
+    CHECK(rect->translation().x == 0.0f);
+    CHECK(rect->current_translation().x == 0.0f);
+}
+
 TEST_CASE("a transition set before layout does not animate the initial value", "[animation]")
 {
     RectangleControl rect;

@@ -1366,6 +1366,10 @@ void set_channels(ElementMotion& m, bool live, ChannelMask mask, const ChannelVa
     }
     if (!duration || !live)
     {
+        // A transition still running would hold its old end as the value once it's done
+        std::erase_if(m.running,
+                      [mask](const ElementMotion::Running& r)
+                      { return r.kind == ElementMotion::Running::Kind::Implicit && (r.mask & mask) != 0; });
         return;
     }
     animated &= mask;
