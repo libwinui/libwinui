@@ -93,6 +93,8 @@ LIBWINUI_EXPORT struct PrintJob
     std::optional<std::filesystem::path> output_file{};
     /// The dialog to ask with. The one with a preview by default. Where the system has no preview
     /// dialog, or can't show it, as in a process running as administrator, the classic one shows.
+    /// On Windows 10 the preview is the system's older print flyout, pass PrintDialog::Classic
+    /// there for the classic dialog instead.
     PrintDialog dialog = PrintDialog::Preview;
 };
 
