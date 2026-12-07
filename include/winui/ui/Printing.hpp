@@ -92,7 +92,7 @@ LIBWINUI_EXPORT struct PrintJob
     /// dialog, since the preview dialog prints only to devices.
     std::optional<std::filesystem::path> output_file{};
     /// The dialog to ask with. The one with a preview by default. Where the system has no preview
-    /// dialog, the classic one shows.
+    /// dialog, or can't show it, as in a process running as administrator, the classic one shows.
     PrintDialog dialog = PrintDialog::Preview;
 };
 

@@ -15,6 +15,7 @@
 #include "D2DRenderer.hpp"
 #include "DCompCompositor.hpp"
 #include "DWriteMeasurer.hpp"
+#include "DarkMode.hpp"
 #include "ProcAddress.hpp"
 #include "Win32Apartment.hpp"
 #include "Win32AutomationProvider.hpp"
@@ -2766,23 +2767,6 @@ private:
     std::wstring              described_caption_;
 };
 
-// An elevated process gets no OLE drag from a file manager that is not elevated, while
-// WM_DROPFILES gets through once the message filter lets it in.
-[[nodiscard]] bool process_elevated()
-{
-    HANDLE token = nullptr;
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == FALSE)
-    {
-        return false;
-    }
-    TOKEN_ELEVATION elevation{};
-    DWORD           size = 0;
-    const bool elevated  = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) != FALSE &&
-                           elevation.TokenIsElevated != 0;
-    CloseHandle(token);
-    return elevated;
-}
-
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_NCCREATE)
@@ -3774,7 +3758,9 @@ ComPtr<IDWriteFactory> process_dwrite_factory()
 // The state joins the registry only once the window exists.
 HostState* create_host(Window& window, bool visible, bool activate = true)
 {
-    // First, before anything else on this thread picks its COM apartment.
+    // First, before anything else on this thread picks its COM apartment. An elevated process gets
+    // no OLE drag from a file manager that is not elevated, while WM_DROPFILES gets through once
+    // the message filter lets it in.
     const bool ole = enter_ole_apartment() && !process_elevated();
     ensure_process_setup();
     const WindowOptions& options = window.options();
