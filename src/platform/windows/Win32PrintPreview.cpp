@@ -13,9 +13,9 @@
 #endif
 
 #include "D2DRenderer.hpp"
-#include "DarkMode.hpp"
 #include "Win32Printing.hpp"
 #include "Win32String.hpp"
+#include "Win32System.hpp"
 #include "winui/ui/Printing.hpp"
 
 #include <windows.h>

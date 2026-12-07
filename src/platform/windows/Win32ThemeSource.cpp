@@ -10,8 +10,8 @@
 
 #include "Win32ThemeSource.hpp"
 
-#include "DarkMode.hpp"
 #include "Win32Apartment.hpp"
+#include "Win32System.hpp"
 
 #include <dwmapi.h>
 #include <windows.h>

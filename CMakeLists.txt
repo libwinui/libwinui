@@ -314,6 +314,7 @@ set(LIBWINUI_WIN32_SOURCES
     src/platform/windows/Win32WindowHost.cpp
     src/platform/windows/DWriteCache.cpp
     src/platform/windows/Win32Icon.cpp
+    src/platform/windows/Win32System.cpp
     src/platform/windows/Win32Taskbar.cpp
     src/platform/windows/Win32ThemeSource.cpp
     src/platform/windows/DCompCompositor.cpp
