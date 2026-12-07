@@ -131,6 +131,21 @@ unsigned long os_build()
     return build;
 }
 
+bool process_elevated()
+{
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == FALSE)
+    {
+        return false;
+    }
+    TOKEN_ELEVATION elevation{};
+    DWORD           size = 0;
+    const bool elevated  = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) != FALSE &&
+                           elevation.TokenIsElevated != 0;
+    CloseHandle(token);
+    return elevated;
+}
+
 } // namespace ui::win32
 
 #endif // _WIN32

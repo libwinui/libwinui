@@ -13,6 +13,7 @@
 #endif
 
 #include "D2DRenderer.hpp"
+#include "DarkMode.hpp"
 #include "Win32Printing.hpp"
 #include "Win32String.hpp"
 #include "winui/ui/Printing.hpp"
@@ -408,8 +409,13 @@ private:
 struct PreviewState
 {
     std::atomic<bool>        finished{false};
+    std::atomic<bool>        task_ended{false};
+    std::atomic<bool>        not_shown{false};
     std::atomic<PrintResult> result{PrintResult::Canceled};
 };
+
+// Set once the dialog failed to show, so later prints go straight to the classic one.
+std::atomic<bool> preview_unavailable{false};
 
 PrintResult result_of(printing::PrintTaskCompletion completion)
 {
@@ -430,6 +436,17 @@ PrintResult result_of(printing::PrintTaskCompletion completion)
 
 std::optional<PrintResult> print_with_preview(HWND owner, PrintJob& job, const PrintMeasuring& measuring)
 {
+    if (preview_unavailable.load())
+    {
+        return std::nullopt;
+    }
+    // The dialog's host runs at medium integrity and refuses an elevated window: it flashes and
+    // closes without a result.
+    if (win32::process_elevated())
+    {
+        preview_unavailable.store(true);
+        return std::nullopt;
+    }
     PrintDevice device;
     if (owner == nullptr || !device.create())
     {
@@ -474,6 +491,7 @@ std::optional<PrintResult> print_with_preview(HWND owner, PrintJob& job, const P
                     [state](const printing::PrintTask&, const printing::PrintTaskCompletedEventArgs& completed)
                     {
                         state->result.store(result_of(completed.Completion()));
+                        state->task_ended.store(true);
                         state->finished.store(true);
                     });
             });
@@ -494,17 +512,24 @@ std::optional<PrintResult> print_with_preview(HWND owner, PrintJob& job, const P
             interop->ShowPrintUIForWindowAsync(owner,
                                                winrt::guid_of<winrt::Windows::Foundation::IAsyncOperation<bool>>(),
                                                winrt::put_abi(shown)));
-        // No print task (the dialog didn't show) ends it here; a task ends with its Completed.
+        // A dialog that didn't show ends it here; one that did ends with its task's Completed.
         shown.Completed(
             [state](const winrt::Windows::Foundation::IAsyncOperation<bool>& operation,
                     winrt::Windows::Foundation::AsyncStatus                  status)
             {
                 if (status != winrt::Windows::Foundation::AsyncStatus::Completed || !operation.GetResults())
                 {
+                    state->not_shown.store(true);
                     state->finished.store(true);
                 }
             });
         ui->pump(state->finished);
+        // A cancel in the dialog ends its task, so only a dialog that never came up falls back.
+        if (state->not_shown.load() && !state->task_ended.load())
+        {
+            preview_unavailable.store(true);
+            return std::nullopt;
+        }
         return state->result.load();
     } catch (...)
     {
