@@ -115,7 +115,7 @@ jobs:
         curl -sSfL -o "$RUNNER_TEMP/doxygen.zip" "$DOXYGEN_URL"
         echo "$DOXYGEN_SHA256  $RUNNER_TEMP/doxygen.zip" | sha256sum -c -
         mkdir -p "$RUNNER_TEMP/doxygen"
-        unzip -q "$RUNNER_TEMP/doxygen.zip" -d "$RUNNER_TEMP/doxygen"
+        7z x -y -bso0 -o"$RUNNER_TEMP/doxygen" "$RUNNER_TEMP/doxygen.zip"
         echo "$RUNNER_TEMP/doxygen" >> "$GITHUB_PATH"
 
     - name: Check Formatting
