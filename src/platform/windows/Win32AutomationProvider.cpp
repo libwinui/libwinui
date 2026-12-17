@@ -39,6 +39,21 @@ auto ask(P* provider, Fn&& f, R fallback) -> decltype(f(*provider))
     return provider != nullptr ? f(*provider) : static_cast<Result>(fallback);
 }
 
+// A call that can reach the app's handlers runs as a window dispatch, so a handler that replaces
+// the tree the element sits in doesn't destroy it under the call.
+template <typename Fn>
+bool dispatch(ui::Window& window, Fn&& f)
+{
+    return ui::testing::seams(window).handle_automation_action(std::forward<Fn>(f));
+}
+
+// ask() for a call that changes something: false when the element no longer provides the pattern.
+template <typename P, typename Fn>
+bool act(ui::Window& window, P* provider, Fn&& f)
+{
+    return dispatch(window, [&] { return provider != nullptr && f(*provider); });
+}
+
 long control_type_id(AutomationRole role)
 {
     switch (role)
@@ -647,7 +662,8 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::SetFocus()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    window_->focus_element(element_); // best effort, see Window::focus_element()
+    // Best effort, see Window::focus_element(). A focus handler may rebuild the tree.
+    (void)dispatch(*window_, [&] { return window_->focus_element(element_); });
     return S_OK;
 }
 
@@ -751,7 +767,11 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::Toggle()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(ui::automation_providers(*element_).toggle, [&](ui::ToggleProvider& p) { return p.toggle_next(); }, false) ? S_OK : UIA_E_ELEMENTNOTENABLED;
+    return act(*window_,
+               ui::automation_providers(*element_).toggle,
+               [&](ui::ToggleProvider& p) { return p.toggle_next(); })
+               ? S_OK
+               : UIA_E_ELEMENTNOTENABLED;
 }
 
 HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_ToggleState(::ToggleState* out)
@@ -774,10 +794,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::Select()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).selection_item,
-               [&](ui::SelectionItemProvider& p) { return p.select_item(); },
-               false)
+               [&](ui::SelectionItemProvider& p) { return p.select_item(); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -788,10 +807,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::AddToSelection()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).selection_item,
-               [&](ui::SelectionItemProvider& p) { return p.add_to_selection(); },
-               false)
+               [&](ui::SelectionItemProvider& p) { return p.add_to_selection(); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -802,10 +820,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::RemoveFromSelection()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).selection_item,
-               [&](ui::SelectionItemProvider& p) { return p.remove_from_selection(); },
-               false)
+               [&](ui::SelectionItemProvider& p) { return p.remove_from_selection(); })
                ? S_OK
                : UIA_E_INVALIDOPERATION; // an entry only selecting another one deselects
 }
@@ -921,10 +938,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::Expand()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).expand_collapse,
-               [&](ui::ExpandCollapseProvider& p) { return p.set_expanded_state(true); },
-               false)
+               [&](ui::ExpandCollapseProvider& p) { return p.set_expanded_state(true); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -935,10 +951,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::Collapse()
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).expand_collapse,
-               [&](ui::ExpandCollapseProvider& p) { return p.set_expanded_state(false); },
-               false)
+               [&](ui::ExpandCollapseProvider& p) { return p.set_expanded_state(false); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -967,10 +982,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::SetValue(double value)
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).range_value,
-               [&](ui::RangeValueProvider& p) { return p.set_range_value(value); },
-               false)
+               [&](ui::RangeValueProvider& p) { return p.set_range_value(value); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -1080,10 +1094,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::SetValue(LPCWSTR value)
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
     // Sanitized on the way in: narrow() turns an unpaired surrogate into U+FFFD.
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).value,
-               [&](ui::ValueProvider& p) { return p.set_text_value(narrow(value)); },
-               false)
+               [&](ui::ValueProvider& p) { return p.set_text_value(narrow(value)); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -1121,10 +1134,9 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::Scroll(ScrollAmount horizonta
                                              [&](ui::ScrollProvider& p) { return p.scroll_vertical_percent(); },
                                              -1.0f),
                                          vertical);
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).scroll,
-               [&](ui::ScrollProvider& p) { return p.set_scroll_percent(static_cast<float>(h), static_cast<float>(v)); },
-               false)
+               [&](ui::ScrollProvider& p) { return p.set_scroll_percent(static_cast<float>(h), static_cast<float>(v)); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }
@@ -1135,11 +1147,10 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::SetScrollPercent(double horiz
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    return ask(
+    return act(*window_,
                ui::automation_providers(*element_).scroll,
                [&](ui::ScrollProvider& p)
-               { return p.set_scroll_percent(static_cast<float>(horizontal), static_cast<float>(vertical)); },
-               false)
+               { return p.set_scroll_percent(static_cast<float>(horizontal), static_cast<float>(vertical)); })
                ? S_OK
                : UIA_E_ELEMENTNOTENABLED;
 }

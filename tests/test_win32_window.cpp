@@ -35,11 +35,16 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include "winui/core/Property.hpp"
 #include "winui/ui/input/Button.hpp"
+#include "winui/ui/input/ComboBox.hpp"
 #include "winui/ui/spec/Control.hpp"
+#include "winui/ui/spec/Dynamic.hpp"
 #include "winui/ui/text/TextBox.hpp"
 
 #include <dwmapi.h>
+#include <optional>
+#include <vector>
 #include <windows.h>
 
 using namespace ui;
@@ -820,6 +825,81 @@ TEST_CASE("UI Automation calls the providers on the UI thread, and Invoke return
 
     button->set_enabled(false);
     CHECK(provider->Invoke() == static_cast<HRESULT>(UIA_E_ELEMENTNOTENABLED));
+}
+
+TEST_CASE("a ComboBox item selected through UI Automation may replace the tree the box sits in",
+          "[win32][automation][lifetime]")
+{
+    Window            window;
+    Property<int>     language{0};
+    Control<ComboBox> box;
+    ElementWatch      old_box;
+    bool              alive_after_write = false;
+    window.set_content(Match{
+        .value   = bind(language),
+        .content = [&](const int&) -> Spec
+        {
+            return ComboBox{
+                .items          = std::vector<std::string>{"English", "Deutsch"},
+                .selected_index = bind(language, [](int value) { return std::optional<std::size_t>(value); }),
+                .on_selection_changed =
+                    [&](std::optional<std::size_t> index)
+                {
+                    language          = static_cast<int>(index.value_or(0));
+                    alive_after_write = old_box.get() != nullptr;
+                },
+                .control = box,
+            };
+        },
+    });
+    old_box.reset(box.get());
+
+    Microsoft::WRL::ComPtr<ui::win32::Win32AutomationProvider> root;
+    root.Attach(new ui::win32::Win32AutomationProvider(nullptr,
+                                                       &window,
+                                                       box.get(),
+                                                       std::make_shared<ui::win32::AutomationLifetime>(),
+                                                       /*is_root=*/false));
+    Microsoft::WRL::ComPtr<IExpandCollapseProvider> expand;
+    REQUIRE(SUCCEEDED(root.As(&expand)));
+    REQUIRE(expand->Expand() == S_OK);
+    // Depth first through the fragments under the box, for the entry named `name`.
+    const auto find = [](this const auto& self, IRawElementProviderFragment* node, const wchar_t* name)
+        -> Microsoft::WRL::ComPtr<IRawElementProviderFragment>
+    {
+        Microsoft::WRL::ComPtr<IRawElementProviderFragment> child;
+        node->Navigate(NavigateDirection_FirstChild, child.ReleaseAndGetAddressOf());
+        while (child)
+        {
+            Microsoft::WRL::ComPtr<IRawElementProviderSimple> simple;
+            VARIANT                                           value{};
+            if (SUCCEEDED(child.As(&simple)) && simple->GetPropertyValue(UIA_NamePropertyId, &value) == S_OK &&
+                value.vt == VT_BSTR && std::wstring(value.bstrVal) == name)
+            {
+                VariantClear(&value);
+                return child;
+            }
+            VariantClear(&value);
+            if (auto found = self(child.Get(), name))
+            {
+                return found;
+            }
+            Microsoft::WRL::ComPtr<IRawElementProviderFragment> next;
+            child->Navigate(NavigateDirection_NextSibling, next.ReleaseAndGetAddressOf());
+            child = next;
+        }
+        return nullptr;
+    };
+    const auto item = find(root.Get(), L"Deutsch");
+    REQUIRE(item);
+    Microsoft::WRL::ComPtr<ISelectionItemProvider> selection;
+    REQUIRE(SUCCEEDED(item.As(&selection)));
+
+    REQUIRE(selection->Select() == S_OK);
+    CHECK(alive_after_write); // the box whose handler ran is kept until the call returns
+    CHECK(language.get() == 1);
+    CHECK(old_box.get() == nullptr); // and destroyed once it has
+    CHECK(box->selected_index() == std::optional<std::size_t>(1));
 }
 
 TEST_CASE("A provider whose element left the tree reports it gone", "[win32][automation]")

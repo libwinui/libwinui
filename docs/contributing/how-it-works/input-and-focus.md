@@ -176,9 +176,9 @@ Access keys (Alt+letter mnemonics on labels) are not implemented.
 A control's callback can destroy the tree it runs in. A `DialogControl` button's `on_click` that
 calls `close_modal()` would free the button whose `handle_pointer()` is still on the stack. So
 every entry point (`handle_pointer()`, `handle_key()`, `handle_text()`, `tick()`,
-`handle_context_menu()`, `handle_automation_invoke()` and the native-control notifications)
-runs under a `DispatchGuard`, and `close_modal()` only records the request. The outermost guard
-carries it out once the whole dispatch has unwound.
+`handle_context_menu()`, `handle_automation_invoke()`, `handle_automation_action()` and the
+native-control notifications) runs under a `DispatchGuard`, and `close_modal()` only records the
+request. The outermost guard carries it out once the whole dispatch has unwound.
 
 ## Drag and Drop
 
@@ -559,8 +559,12 @@ driven entirely by the semantic layer. `QueryInterface` succeeds for a pattern o
 element advertises it. Providers are created per navigation call and never cached. Each stamps
 itself with `Window::content_generation()` and returns `UIA_E_ELEMENTNOTAVAILABLE` once the tree
 it came from has been replaced, instead of touching freed memory. An Invoke from a client is
-dispatched through `Window::handle_automation_invoke()`, under the same `DispatchGuard` as a
-click.
+posted and then dispatched through `Window::handle_automation_invoke()`, under the same
+`DispatchGuard` as a click. Every other call that runs the app's handlers (Select,
+AddToSelection, RemoveFromSelection, Toggle, Expand, Collapse, SetValue, Scroll,
+SetScrollPercent, SetFocus) runs at once through
+`Window::handle_automation_action()`, under the same guard, so a handler that replaces the tree
+leaves the control alive until the call returns.
 
 Provider lifetime has two guards, because they cover different things:
 

@@ -6,11 +6,13 @@
 #include "winui/core/Property.hpp"
 #include "winui/testing/HeadlessUI.hpp"
 #include "winui/testing/WindowSeams.hpp"
+#include "winui/ui/Automation.hpp"
 #include "winui/ui/Element.hpp"
 #include "winui/ui/Window.hpp"
 #include "winui/ui/dialogs/Dialog.hpp"
 #include "winui/ui/hosting/ContentHost.hpp"
 #include "winui/ui/input/Button.hpp"
+#include "winui/ui/input/CheckBox.hpp"
 #include "winui/ui/input/RadioButtons.hpp"
 #include "winui/ui/menus/CommandBar.hpp"
 #include "winui/ui/navigation/NavigationShell.hpp"
@@ -451,4 +453,42 @@ TEST_CASE("a radio button's selection handler may replace the items", "[window][
     CHECK(clicked.get() == nullptr);
     REQUIRE(radios->item_count() == 2);
     CHECK(radios->item(1)->text() == "Huge");
+}
+
+TEST_CASE("an automation toggle may switch the Match page its check box sits on", "[window][lifetime][automation]")
+{
+    Stage                     stage;
+    Property<int>             page{0};
+    ui::Control<ui::CheckBox> box;
+    ElementWatch              old_box;
+    bool                      alive_in_handler = false;
+
+    stage.window.set_content(ui::Match{
+        .value   = ui::bind(page),
+        .content = [&](const int& p) -> ui::Spec
+        {
+            if (p != 0)
+            {
+                return ui::Text{.text = "second"};
+            }
+            return ui::CheckBox{.text = "Advanced",
+                                .on_checked_changed =
+                                    [&](std::optional<bool>)
+                                {
+                                    page             = 1;
+                                    alive_in_handler = old_box.get() != nullptr;
+                                },
+                                .control = box};
+        },
+    });
+    old_box.reset(box);
+    stage.layout();
+
+    CheckBoxControl* control = box;
+    const bool       toggled = seams(stage.window)
+                                   .handle_automation_action(
+                                       [&] { return ui::automation_providers(*control).toggle->toggle_next(); });
+    CHECK(toggled);
+    CHECK(alive_in_handler);
+    CHECK(old_box.get() == nullptr);
 }
