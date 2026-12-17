@@ -1074,6 +1074,11 @@ private:
     /// dispatch like any input, so a dialog it closes is torn down only once the call has
     /// returned. Returns whether the element handled the invoke.
     bool handle_automation_invoke(Element& element);
+    /// An accessibility client's other calls into the app (a selection change, Toggle, Expand or
+    /// Collapse, a value or a scroll position set, SetFocus): runs `action` as a dispatch like any
+    /// input, so a handler that replaces the tree the element sits in leaves it alive until the
+    /// call has returned. Returns what `action` returns.
+    bool handle_automation_action(Callback<bool()> action);
     /// The context-menu request for a NativeControl's own child window. The window doesn't
     /// hit-test inside native controls, so the host resolves the owning element and passes it
     /// in. Skips everything handle_context_menu() does around the call. Focus stays inside the

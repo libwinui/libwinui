@@ -343,6 +343,14 @@ bool handle_automation_invoke(Element& element)
 
 An automation client invoking `element`, as a screen reader does to press a button. True when it was invoked.
 
+## handle_automation_action
+
+```cpp
+bool handle_automation_action(Callback<bool()> action)
+```
+
+An automation client's call that runs the app's handlers, other than Invoke (Select, Toggle, Expand, a value set): `action` runs as input does. Returns what `action` returns.
+
 ## handle_native_context_menu
 
 ```cpp

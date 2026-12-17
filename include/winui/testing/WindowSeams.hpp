@@ -273,6 +273,12 @@ public:
     {
         return window_.handle_automation_invoke(element);
     }
+    /// An automation client's call that runs the app's handlers, other than Invoke (Select,
+    /// Toggle, Expand, a value set): `action` runs as input does. Returns what `action` returns.
+    bool handle_automation_action(Callback<bool()> action)
+    {
+        return window_.handle_automation_action(std::move(action));
+    }
     /// A context-menu request from a hosted native control. True when handled.
     bool handle_native_context_menu(Element& native, std::optional<Point> position)
     {
