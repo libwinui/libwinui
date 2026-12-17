@@ -3059,6 +3059,12 @@ bool Window::handle_automation_invoke(Element& element)
     return invoke != nullptr && invoke->invoke();
 }
 
+bool Window::handle_automation_action(Callback<bool()> action)
+{
+    DispatchGuard guard{*this};
+    return action();
+}
+
 void Window::handle_native_content_changed(NativeControl& native)
 {
     DispatchGuard guard{*this};

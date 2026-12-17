@@ -406,6 +406,7 @@ class ui::testing::WindowSeams  [testing/WindowSeams.hpp]
     DataPackageOperation handle_external_drop(DataPackage data, Point position)
     bool handle_context_menu(std::optional<Point> position)
     bool handle_automation_invoke(Element& element)
+    bool handle_automation_action(Callback<bool()> action)
     bool handle_native_context_menu(Element& native, std::optional<Point> position)
     void handle_native_content_changed(NativeControl& native)
     bool handle_native_notification(NativeControl& native, NativeNotification& notification)
