@@ -6,6 +6,8 @@ A native-like Windows UI library built with C++23 that you link statically and s
 The controls are drawn with Direct2D and DirectWrite into a single `HWND` per window, and an app
 only imports DLLs that ship with Windows.
 
+<img src="docs/assets/screenshots/hero-eras.png" width="833" alt="The same form in nine windows, one per theme era, stacked from Windows 1.x at the back to Fluent 2 at the front">
+
 Documentation, tutorials and the API reference: <https://libwinui.com>
 
 ## What it looks like
