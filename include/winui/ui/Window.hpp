@@ -1103,7 +1103,8 @@ private:
 public:
     // ---- focus ----
     /// Focus the first stop in the tab ring. The window does this on its own when it is first
-    /// activated, so call it only to send focus back to the start later on.
+    /// activated and nothing has focus yet, so call it only to send focus back to the start later
+    /// on. To start somewhere else, call Element::focus() before the window is shown.
     void focus_content();
     void focus_next();     ///< Advance focus to the next stop in the ring (wraps), as Tab does.
     void focus_previous(); ///< Retreat focus to the previous stop (wraps), as Shift+Tab does.
@@ -1132,8 +1133,9 @@ public:
     bool pop_focus();
     /// The host window lost keyboard focus: clear focus, remembering which stop had it.
     void suspend_focus();
-    /// The host window got keyboard focus back: refocus the stop suspend_focus() remembered if it
-    /// is still in the ring, otherwise the first stop, as focus_content() does.
+    /// The host window got keyboard focus back: keep focus where code moved it while the window
+    /// was inactive, or refocus the stop suspend_focus() remembered if it is still in the ring,
+    /// otherwise the first stop, as focus_content() does.
     void restore_focus();
     /// The element with keyboard focus (non-owning), or nullptr.
     [[nodiscard]] inline Element* focused() const

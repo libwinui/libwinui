@@ -870,7 +870,8 @@ public:
 
     /// Move keyboard focus here, or, when this element takes no focus itself (a panel, a view's
     /// host), to the first focus stop inside it. False, and focus stays where it was, when it is
-    /// in no window or neither is a stop right now (hidden, disabled). Window::push_focus() also
+    /// in no window or neither is a stop right now (hidden, disabled). Called before the window
+    /// is shown, it picks where focus starts instead of the first stop. Window::push_focus() also
     /// remembers what had focus, to give it back.
     ///
     /// Example:
