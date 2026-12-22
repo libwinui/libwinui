@@ -82,8 +82,6 @@ TEST_CASE("tray flyout: one taller than the work area is pinned to its top", "[t
     CHECK(at.y == 12);
 }
 
-#endif // _WIN32
-
 TEST_CASE("tray flyout: no drop shadow by default, as the shell's own flyouts", "[tray]")
 {
     // Start, Quick Settings, volume and the calendar draw no shadow.
@@ -93,3 +91,5 @@ TEST_CASE("tray flyout: no drop shadow by default, as the shell's own flyouts", 
     // And a plain popup stays square unless it asks.
     CHECK_FALSE(ui::WindowStyle{}.round_popup_corners);
 }
+
+#endif // _WIN32
