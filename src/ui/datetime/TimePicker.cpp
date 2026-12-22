@@ -84,6 +84,13 @@ std::string two_digits(int n)
 {
     return (n < 10 ? "0" : "") + std::to_string(n);
 }
+
+// The column that shows `part`, -1 when none does.
+int column_of(const std::vector<TimePart>& shown, TimePart part)
+{
+    const auto it = std::find(shown.begin(), shown.end(), part);
+    return it == shown.end() ? -1 : static_cast<int>(it - shown.begin());
+}
 } // namespace
 
 // What the engine asks of a TimePicker.
@@ -215,12 +222,7 @@ public:
         {
             pattern = twelve() ? "h:mm tt" : "HH:mm";
         }
-        const auto shown = visible();
-        const auto index = [&](TimePart part)
-        {
-            const auto it = std::find(shown.begin(), shown.end(), part);
-            return it == shown.end() ? -1 : static_cast<int>(it - shown.begin());
-        };
+        const auto                         shown = visible();
         std::vector<detail::PickerSegment> out;
         std::string                        literal;
         const auto                         flush = [&]
@@ -257,7 +259,8 @@ public:
             const TimePart part = (c == 'h' || c == 'H') ? TimePart::Hour
                                   : c == 't'             ? TimePart::Period
                                                          : TimePart::Minute;
-            out.push_back(detail::PickerSegment{format_time(time, pattern.substr(i, n)), c == 's' ? -1 : index(part)});
+            out.push_back(
+                detail::PickerSegment{format_time(time, pattern.substr(i, n)), c == 's' ? -1 : column_of(shown, part)});
             i += n;
         }
         flush();

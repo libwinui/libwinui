@@ -797,8 +797,8 @@ std::unique_ptr<ui::Element> NumberBox::build() &&
     // the value below is clamped once, into the range the caller asked for.
     auto node = std::make_unique<ui::NumberBoxControl>(value.initial(), min.initial(), max.initial());
     apply(header, *node, [raw = node.get()](const std::string& v) { raw->set_header(v); });
-    apply(description, *node, [raw = node.get()](const std::string& value) { raw->set_description(value); });
-    apply(error, *node, [raw = node.get()](const std::string& value) { raw->set_error(value); });
+    apply(description, *node, [raw = node.get()](const std::string& v) { raw->set_description(v); });
+    apply(error, *node, [raw = node.get()](const std::string& v) { raw->set_error(v); });
     apply(step, *node, [raw = node.get()](const double& v) { raw->set_step(v); });
     apply(large_step, *node, [raw = node.get()](const double& v) { raw->set_large_step(v); });
     apply(spin_button_placement,
