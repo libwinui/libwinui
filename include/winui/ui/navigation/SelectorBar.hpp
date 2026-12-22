@@ -43,10 +43,10 @@ namespace ui
 /// `.items = {{"Recent", ui::Symbol::Clock}, {"Shared", ui::Symbol::Share}}`.
 LIBWINUI_EXPORT struct SelectorBarItem
 {
-    /// A segment showing `item_text`, with `icon` before it (empty: none).
-    inline SelectorBarItem(std::string item_text, IconSource icon = {}) :
+    /// A segment showing `item_text`, with `item_icon` before it (empty: none).
+    inline SelectorBarItem(std::string item_text, IconSource item_icon = {}) :
         text(std::move(item_text)),
-        icon(std::move(icon)) // NOLINT(google-explicit-constructor)
+        icon(std::move(item_icon)) // NOLINT(google-explicit-constructor)
     {
     }
     /// A segment showing `item_text`.
