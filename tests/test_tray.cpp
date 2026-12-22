@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-#ifdef _WIN32
-
 #include "winui/core/Geometry.hpp"
 #include "winui/ui/TrayIcon.hpp"
 #include "winui/ui/WindowStyle.hpp"
@@ -81,8 +79,6 @@ TEST_CASE("tray flyout: one taller than the work area is pinned to its top", "[t
     const Point at = place_tray_flyout(Rect{1500, 900, 32, 32}, BottomWork, Size{360, 2000}, Margin);
     CHECK(at.y == 12);
 }
-
-#endif // _WIN32
 
 TEST_CASE("tray flyout: no drop shadow by default, as the shell's own flyouts", "[tray]")
 {
