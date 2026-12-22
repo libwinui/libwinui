@@ -1699,8 +1699,8 @@ LIBWINUI_EXPORT template <typename T, typename V>
                                    {
                                        *now = source.get() == choice;
                                    }
-                                   return sink ? source.observe([sink = std::move(sink), choice](const T& value) mutable
-                                                                { sink(value == choice); })
+                                   return sink ? source.observe([sink = std::move(sink), choice](const T& current) mutable
+                                                                { sink(current == choice); })
                                                : Subscription{};
                                },
                                [&source, choice](const bool& on)

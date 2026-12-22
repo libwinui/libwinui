@@ -8730,7 +8730,7 @@ class ui::SelectorBarControl : ui::Element, ui::ValueProvider  [ui/navigation/Se
     protected float focus_ring_corner_radius(const Theme&) const override
 
 struct ui::SelectorBarItem  [ui/navigation/SelectorBar.hpp]
-    SelectorBarItem(std::string item_text, IconSource icon = {})
+    SelectorBarItem(std::string item_text, IconSource item_icon = {})
     SelectorBarItem(const char* item_text)
     std::string text
     IconSource icon

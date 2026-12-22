@@ -282,10 +282,10 @@ Drawn before the text at 0.8 of a 20-DIP symbol; empty draws none.
 ### SelectorBarItem
 
 ```cpp
-SelectorBarItem(std::string item_text, IconSource icon = {})
+SelectorBarItem(std::string item_text, IconSource item_icon = {})
 ```
 
-A segment showing `item_text`, with [`icon`](#icon) before it (empty: none).
+A segment showing `item_text`, with `item_icon` before it (empty: none).
 
 ### SelectorBarItem
 

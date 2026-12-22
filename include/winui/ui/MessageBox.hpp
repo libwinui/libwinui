@@ -35,6 +35,11 @@ LIBWINUI_EXPORT enum class MessageBoxIcon
     Error,       ///< The system error icon.
 };
 
+// GCC's -Wshadow counts a scoped enumerator that is named like a namespace constant (ui::Cancel).
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+#endif
 /// The button the user chose, what ui::message_box() returns. Closing the box with Escape or its
 /// close button is Cancel, or Ok on a box whose only button is OK.
 LIBWINUI_EXPORT enum class MessageBoxResult
@@ -45,6 +50,9 @@ LIBWINUI_EXPORT enum class MessageBoxResult
     No,
     Retry,
 };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 /// What ui::message_box() shows. Fill it with designated initializers.
 LIBWINUI_EXPORT struct MessageBoxOptions

@@ -11,6 +11,11 @@
 namespace ui
 {
 
+// GCC's -Wshadow counts a scoped enumerator that is named like a namespace constant (ui::Cancel).
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wshadow"
+#endif
 /// Named icons for ui::Icon, AppBarButton and anything else taking an IconSource. Each value
 /// is the Segoe MDL2 Assets / Segoe Fluent Icons codepoint the symbol draws, so the enumerators
 /// need no further description.
@@ -227,6 +232,9 @@ LIBWINUI_EXPORT enum class Symbol : char32_t
     Print                  = 0xE749,
     XboxOneConsole         = 0xE990,
 };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 /// The glyph an icon draws for `symbol`: its codepoint at 20 DIPs, or at `size` DIPs. The family
 /// is Segoe Fluent Icons; draw_icon()'s `font_family` can swap in the era's font.

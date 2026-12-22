@@ -1663,7 +1663,7 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
     }
     mark_dirty(DirtyFlags::Visual);
 
-    enum class Command
+    enum class MenuCommand
     {
         None,
         Suggestion,
@@ -1677,10 +1677,10 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
         Undo,
         Redo,
     };
-    std::vector<ContextMenuItem>                 items;
-    std::vector<std::pair<Command, std::size_t>> commands; // parallel to items; size_t: suggestion index
-    std::vector<std::string>                     suggestions;
-    const auto add = [&](std::string text, bool enabled, Command command, std::size_t payload = 0)
+    std::vector<ContextMenuItem>                     items;
+    std::vector<std::pair<MenuCommand, std::size_t>> commands; // parallel to items; size_t: suggestion index
+    std::vector<std::string>                         suggestions;
+    const auto add = [&](std::string text, bool enabled, MenuCommand command, std::size_t payload = 0)
     {
         items.push_back(ContextMenuItem{std::move(text), enabled, false});
         commands.emplace_back(command, payload);
@@ -1688,7 +1688,7 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
     const auto separator = [&]
     {
         items.push_back(ContextMenuItem::separator());
-        commands.emplace_back(Command::None, 0);
+        commands.emplace_back(MenuCommand::None, 0);
     };
 
     // Copied out: applying a command edits text_ and spelling_errors_.
@@ -1707,7 +1707,7 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
         word = text_.substr(error->start, error->length);
         if (error->action == SpellingAction::Delete)
         {
-            add(t.text_menu.delete_repeated_word, true, Command::DeleteWord);
+            add(t.text_menu.delete_repeated_word, true, MenuCommand::DeleteWord);
         }
         else
         {
@@ -1728,16 +1728,16 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
             }
             for (std::size_t i = 0; i < suggestions.size(); ++i)
             {
-                add(suggestions[i], true, Command::Suggestion, i);
+                add(suggestions[i], true, MenuCommand::Suggestion, i);
             }
             if (suggestions.empty())
             {
-                add(t.text_menu.no_spelling_suggestions, false, Command::None);
+                add(t.text_menu.no_spelling_suggestions, false, MenuCommand::None);
             }
         }
         separator();
-        add(t.text_menu.add_to_dictionary, true, Command::AddToDictionary);
-        add(t.text_menu.ignore, true, Command::Ignore);
+        add(t.text_menu.add_to_dictionary, true, MenuCommand::AddToDictionary);
+        add(t.text_menu.ignore, true, MenuCommand::Ignore);
         separator();
     }
     // A password offers neither Cut nor Copy (PasswordBox's menu is Paste and Select All), a
@@ -1745,18 +1745,18 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
     const bool can_copy = has_selection() && !password_char_;
     if (!password_char_)
     {
-        add(t.commands.cut.text, can_copy && editable(), Command::Cut);
-        add(t.commands.copy.text, can_copy, Command::Copy);
+        add(t.commands.cut.text, can_copy && editable(), MenuCommand::Cut);
+        add(t.commands.copy.text, can_copy, MenuCommand::Copy);
     }
-    add(t.commands.paste.text, editable() && clipboard().text().has_value(), Command::Paste);
+    add(t.commands.paste.text, editable() && clipboard().text().has_value(), MenuCommand::Paste);
     if (editable() && (can_undo() || can_redo()))
     {
         separator();
-        add(t.commands.undo.text, can_undo(), Command::Undo);
-        add(t.commands.redo.text, can_redo(), Command::Redo);
+        add(t.commands.undo.text, can_undo(), MenuCommand::Undo);
+        add(t.commands.redo.text, can_redo(), MenuCommand::Redo);
     }
     separator();
-    add(t.commands.select_all.text, !text_.empty(), Command::SelectAll);
+    add(t.commands.select_all.text, !text_.empty(), MenuCommand::SelectAll);
 
     const std::optional<std::size_t> choice = host.show(anchor, items);
     if (!choice || *choice >= commands.size())
@@ -1766,7 +1766,7 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
     const auto [command, payload] = commands[*choice];
     switch (command)
     {
-        case Command::Suggestion:
+        case MenuCommand::Suggestion:
         {
             // Cased and cut to the length limit, as typing it would be.
             const std::string replacement = admit(suggestions[payload], error->start, error->start + error->length);
@@ -1776,7 +1776,7 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
             changed();
             break;
         }
-        case Command::DeleteWord:
+        case MenuCommand::DeleteWord:
         {
             // Take the whitespace in front of the repeated word with it: "the the" → "the".
             std::size_t start = error->start;
@@ -1791,34 +1791,34 @@ bool TextBoxControl::handle_context_menu(std::optional<Point> position, ContextM
             changed();
             break;
         }
-        case Command::AddToDictionary:
+        case MenuCommand::AddToDictionary:
             spell_checker_->add_to_dictionary(word);
             forget_spelling(word);
             break;
-        case Command::Ignore:
+        case MenuCommand::Ignore:
             spell_checker_->ignore_for_session(word);
             forget_spelling(word);
             break;
-        case Command::Cut:
+        case MenuCommand::Cut:
             copy_selection(true);
             break;
-        case Command::Copy:
+        case MenuCommand::Copy:
             copy_selection(false);
             break;
-        case Command::Paste:
+        case MenuCommand::Paste:
             paste();
             break;
-        case Command::SelectAll:
+        case MenuCommand::SelectAll:
             selection_anchor_ = 0;
             caret_            = text_.size();
             break;
-        case Command::Undo:
+        case MenuCommand::Undo:
             undo();
             break;
-        case Command::Redo:
+        case MenuCommand::Redo:
             redo();
             break;
-        case Command::None:
+        case MenuCommand::None:
             break;
     }
     return true;

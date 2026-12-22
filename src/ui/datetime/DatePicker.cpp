@@ -70,6 +70,13 @@ std::vector<DatePart> date_picker_order(const std::string& pattern)
     }
     return order;
 }
+
+// The column that shows `part`, -1 when none does.
+int column_of(const std::vector<DatePart>& shown, DatePart part)
+{
+    const auto it = std::find(shown.begin(), shown.end(), part);
+    return it == shown.end() ? -1 : static_cast<int>(it - shown.begin());
+}
 } // namespace
 
 // What the engine asks of a DatePicker.
@@ -183,14 +190,9 @@ public:
     [[nodiscard]] std::vector<detail::PickerSegment> segments() const override
     {
         // The short pattern, its letters standing for the parts.
-        const year_month_day date    = resolve({});
-        const std::string&   pattern = regional_date_format().short_date_pattern;
-        const auto           shown   = visible();
-        const auto           index   = [&](DatePart part)
-        {
-            const auto it = std::find(shown.begin(), shown.end(), part);
-            return it == shown.end() ? -1 : static_cast<int>(it - shown.begin());
-        };
+        const year_month_day               date    = resolve({});
+        const std::string&                 pattern = regional_date_format().short_date_pattern;
+        const auto                         shown   = visible();
         std::vector<detail::PickerSegment> out;
         std::string                        literal;
         const auto                         flush = [&]
@@ -226,7 +228,7 @@ public:
             }
             flush();
             const DatePart part = c == 'd' ? DatePart::Day : c == 'M' ? DatePart::Month : DatePart::Year;
-            out.push_back(detail::PickerSegment{format_date(date, pattern.substr(i, n)), index(part)});
+            out.push_back(detail::PickerSegment{format_date(date, pattern.substr(i, n)), column_of(shown, part)});
             i += n;
         }
         flush();
