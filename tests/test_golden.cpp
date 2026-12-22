@@ -9,6 +9,7 @@
 #include "winui/render/Chrome.hpp"
 #include "winui/render/Describe.hpp"
 #include "winui/render/Text.hpp"
+#include "winui/testing/ElementAccess.hpp"
 #include "winui/testing/HeadlessUI.hpp"
 #include "winui/testing/TestRenderer.hpp"
 #include "winui/testing/WindowSeams.hpp"
@@ -42,7 +43,6 @@
 #include <cstdlib>
 
 #ifdef _WIN32
-#include "winui/testing/ElementAccess.hpp"
 #include "winui/testing/OffscreenCapture.hpp"
 #include "winui/ui/containers/Border.hpp"
 #endif
@@ -282,6 +282,7 @@ void write_file(const std::string& path, const std::string& content)
     f << content;
 }
 
+#ifdef _WIN32
 void check_pixel_golden(const Bitmap& actual, const std::string& path)
 {
     // The PNGs are made on a development machine. Another Windows build ships other font and
@@ -314,6 +315,7 @@ void check_pixel_golden(const Bitmap& actual, const std::string& path)
         WARN("wrote " << actual_path);
     }
 }
+#endif // _WIN32
 
 } // namespace
 
