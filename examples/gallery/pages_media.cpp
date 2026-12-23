@@ -798,7 +798,7 @@ ui::Spec person_picture_page(Context&)
                                 // Past 99 the badge reads "99+".
                                 ui::PersonPicture{.display_name = "Jane Doe", .badge_number = 120, .width = 72},
                                 ui::PersonPicture{.display_name = "Jane Doe",
-                                                  .badge_icon   = ui::IconGlyph{0xE8BE}, // Chat
+                                                  .badge_icon   = ui::IconGlyph{0xE8BD}, // Chat
                                                   .badge_text   = "new message",
                                                   .width        = 72},
                                 ui::PersonPicture{.profile_picture = portrait, .badge_icon = photo, .width = 72},
@@ -815,7 +815,7 @@ ui::Spec person_picture_page(Context&)
                                         ui::PersonPicture{.display_name = "Jane Doe", .badge_number = 5, .width = 72.0f},
                                         ui::PersonPicture{.display_name = "Jane Doe", .badge_number = 120, .width = 72.0f},
                                         ui::PersonPicture{.display_name = "Jane Doe",
-                                                          .badge_icon   = ui::IconGlyph{0xE8BE}, // Chat
+                                                          .badge_icon   = ui::IconGlyph{0xE8BD}, // Chat
                                                           .badge_text   = "new message",
                                                           .width        = 72.0f},
                                         ui::PersonPicture{.profile_picture = portrait(), .badge_icon = sample_photo(2), .width = 72.0f},
