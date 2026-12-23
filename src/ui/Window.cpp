@@ -3294,6 +3294,12 @@ void Window::restore_focus()
 {
     Element* const restore = suspended_focus_.get();
     suspended_focus_.reset(nullptr);
+    // Code moved focus while the host window was inactive, e.g. to pick where it starts before
+    // the first activation. That is newer than the stop remembered when focus left.
+    if (focused() != nullptr)
+    {
+        return;
+    }
     if (restore == nullptr || !focus_element(restore))
     {
         focus_content();

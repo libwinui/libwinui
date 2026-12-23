@@ -597,3 +597,25 @@ TEST_CASE("Reactivating the host window gives focus back to the stop that had it
     win.restore_focus();
     CHECK(win.focused() == first);
 }
+
+TEST_CASE("Activating the host window keeps focus that code moved while it was inactive", "[focus]")
+{
+    HeadlessUI     ui     = create_headless();
+    auto           stack  = std::make_unique<StackControl>(Orientation::Vertical);
+    ButtonControl* first  = stack->add(ui.button("One"));
+    ButtonControl* second = stack->add(ui.button("Two"));
+    ui.window().set_content(std::move(stack));
+    ui.layout({400, 300});
+
+    // Before the first activation, as an app does to pick where focus starts.
+    Window& win = ui.window();
+    REQUIRE(second->focus());
+    win.restore_focus(); // WM_SETFOCUS
+    CHECK(win.focused() == second);
+
+    // While deactivated, it wins over the stop the window remembered.
+    win.suspend_focus();
+    REQUIRE(first->focus());
+    win.restore_focus();
+    CHECK(win.focused() == first);
+}
