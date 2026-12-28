@@ -109,6 +109,13 @@ std::optional<std::size_t> FlowLayoutAlgorithm::anchor_index(Size available, con
         if (count > 0)
         {
             anchor = 0;
+            // Room for what was inserted in front, so the rows already there keep their elements.
+            if (!elements_.empty() && first_index_ > 0)
+            {
+                elements_.insert(elements_.begin(), first_index_, nullptr);
+                bounds_.insert(bounds_.begin(), first_index_, Rect{});
+                first_index_ = 0;
+            }
         }
     }
     else

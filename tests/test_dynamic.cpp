@@ -807,6 +807,33 @@ TEST_CASE("a keyed ForEach re-seats its rows through a reorder", "[spec][dynamic
     CHECK(rows->try_get_element(4) == elements[4]);
 }
 
+TEST_CASE("a ForEach keeps its rows when several are inserted in front", "[spec][dynamic][foreach][key]")
+{
+    Property<std::vector<Song>>    model{songs(4)};
+    ui::Control<ui::ForEach<Song>> rows;
+    Hosted                         host{ui::ForEach{
+        .items   = ui::bind(model),
+        .key     = &Song::id,
+        .control = rows,
+        .item    = [](const Song& song) -> ui::Spec { return ui::Text{.text = song.title, .height = 20.0f}; },
+    }};
+    std::vector<const Element*>    elements;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        elements.push_back(rows->try_get_element(i));
+    }
+
+    model.update([](std::vector<Song>& v)
+                 { v.insert(v.begin(), {Song{8, "Song 8"}, Song{9, "Song 9"}, Song{10, "Song 10"}}); });
+    host.layout();
+    REQUIRE(rows->item_count() == 7);
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        CHECK(rows->try_get_element(i + 3) == elements[i]);
+        CHECK(rows->try_get_element(i + 3)->bounds().y == static_cast<float>(i + 3) * 20.0f);
+    }
+}
+
 TEST_CASE("a keyed ForEach takes a callable for its key", "[spec][dynamic][foreach][key]")
 {
     Property<std::vector<Song>>    model{songs(3)};
