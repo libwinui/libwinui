@@ -142,6 +142,7 @@ add_executable(winui_tests
     test_thread_check.cpp
     test_coroutine.cpp
     test_parallel_layout.cpp
+    test_move_only_function.cpp
     test_property.cpp
     test_computed.cpp
     test_observable_vector.cpp

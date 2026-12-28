@@ -2481,10 +2481,10 @@ class ui::CalendarViewControl : ui::Element, ui::GridProvider, ui::TableProvider
 
 template <typename Sig> class ui::Callback  [core/Callback.hpp]
 
-template <typename R, typename... Args> class ui::Callback< R(Args...) const > : std::move_only_function< R(Args...) const >  [core/Callback.hpp]
+template <typename R, typename... Args> class ui::Callback< R(Args...) const > : ui::detail::MoveOnlyFunction< R(Args...) const >  [core/Callback.hpp]
     Callback() noexcept = default
 
-template <typename R, typename... Args> class ui::Callback< R(Args...)> : std::move_only_function< R(Args...)>  [core/Callback.hpp]
+template <typename R, typename... Args> class ui::Callback< R(Args...)> : ui::detail::MoveOnlyFunction< R(Args...)>  [core/Callback.hpp]
     Callback() noexcept = default
     template <typename F> Callback(F&& handler) requires detail::is_outcome<R> && std::invocable<std::decay_t<F>&, Args...> && std::is_void_v<std::invoke_result_t<std::decay_t<F>&, Args...>> && std::move_constructible<std::decay_t<F>>
     template <typename F> Callback(F&& handler) requires detail::is_outcome<R> && (sizeof...(Args) > 0) && std::invocable<std::decay_t<F>&> && (!std::invocable<std::decay_t<F>&, Args...>) && std::is_void_v<std::invoke_result_t<std::decay_t<F>&>> && std::move_constructible<std::decay_t<F>>

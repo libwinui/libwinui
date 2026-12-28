@@ -8,7 +8,7 @@ Header: `winui/core/Callback.hpp`.
 template <typename Sig> class Callback
 ```
 
-The one handler type: a `std::move_only_function`, so a handler may capture a `std::unique_ptr`. Spell the signature at the use site (`Callback<void(bool)>`, `Callback<void(std::size_t)>`), so a reader sees the payload without chasing a typedef.
+The one handler type: like a `std::move_only_function`, so it may capture a `std::unique_ptr`. Spell the signature at the use site (`Callback<void(bool)>`, `Callback<void(std::size_t)>`), so a reader sees the payload without chasing a typedef.
 
 A handler with a payload also takes a lambda that takes nothing, for when only the event matters: `.on_selection_changed = [&] { refresh(); }`. A handler that returns a [ui::Handling](namespace-ui.md#handling) or a [ui::Decision](namespace-ui.md#decision) also takes a lambda that returns nothing, which gets the event's default.
 

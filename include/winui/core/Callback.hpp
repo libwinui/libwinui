@@ -5,6 +5,8 @@
 
 #ifndef LIBWINUI_IMPORTED
 
+#include "winui/core/MoveOnlyFunction.hpp"
+
 #ifndef LIBWINUI_MODULE
 #include <concepts>
 #include <functional>
@@ -58,7 +60,7 @@ inline constexpr bool is_outcome = std::same_as<R, Handling> || std::same_as<R, 
 }
 } // namespace detail
 
-/// The one handler type: a `std::move_only_function`, so a handler may capture a
+/// The one handler type: like a `std::move_only_function`, so it may capture a
 /// `std::unique_ptr`. Spell the signature at the use site (`Callback<void(bool)>`,
 /// `Callback<void(std::size_t)>`), so a reader sees the payload without chasing a typedef.
 ///
@@ -81,9 +83,9 @@ class Callback;
 
 /// See the primary template.
 template <typename R, typename... Args>
-class Callback<R(Args...)> : public std::move_only_function<R(Args...)>
+class Callback<R(Args...)> : public detail::CallbackBase<R(Args...)>
 {
-    using Base = std::move_only_function<R(Args...)>;
+    using Base = detail::CallbackBase<R(Args...)>;
 
 public:
     using Base::Base;
@@ -148,9 +150,9 @@ public:
 
 /// See the primary template; a `const`-callable handler, as a const member calls it.
 template <typename R, typename... Args>
-class Callback<R(Args...) const> : public std::move_only_function<R(Args...) const>
+class Callback<R(Args...) const> : public detail::CallbackBase<R(Args...) const>
 {
-    using Base = std::move_only_function<R(Args...) const>;
+    using Base = detail::CallbackBase<R(Args...) const>;
 
 public:
     using Base::Base;

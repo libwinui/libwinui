@@ -7,7 +7,7 @@
 | Page | |
 | --- | --- |
 | [ui::Binding](binding.md) | A spec field's value: either a constant or a live binding to a Property, told apart in the source. |
-| [ui::Callback](callback.md) | The one handler type: a `std::move_only_function`, so a handler may capture a `std::unique_ptr`. |
+| [ui::Callback](callback.md) | The one handler type: like a `std::move_only_function`, so it may capture a `std::unique_ptr`. |
 | [ui::Callback< R(Args...) const >](callback-r-args-const.md) | See the primary template; a `const`-callable handler, as a const member calls it. |
 | [ui::Callback< R(Args...)>](callback-r-args.md) | See the primary template. |
 | [ui::CheckedField](checked-field.md) | The type of a check box's `checked` (CheckBox, ToggleButton, AppBarToggleButton): true, false or std::nullopt for indeterminate. |

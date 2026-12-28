@@ -21,6 +21,8 @@
 #include <windows.h>
 #include <shellapi.h> // needs windows.h ahead of it
 // clang-format on
+#elif defined(__APPLE__)
+#include <crt_externs.h>
 #else
 #ifndef LIBWINUI_MODULE
 #include <fstream>
@@ -48,6 +50,14 @@ std::vector<std::string> command_line()
         args.push_back(from_utf16(reinterpret_cast<const char16_t*>(argv[i])));
     }
     LocalFree(static_cast<HLOCAL>(argv));
+#elif defined(__APPLE__)
+    const int count = *_NSGetArgc();
+    char**    argv  = *_NSGetArgv();
+    args.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i)
+    {
+        args.push_back(sanitize_utf8(argv[i]));
+    }
 #else
     // NUL-separated, with a NUL after the last argument too.
     std::ifstream     file{"/proc/self/cmdline", std::ios::binary};

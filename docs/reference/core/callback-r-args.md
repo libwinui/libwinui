@@ -8,7 +8,7 @@ Header: `winui/core/Callback.hpp`.
 template <typename R, typename... Args> class Callback< R(Args...)>
 ```
 
-Derives from `std::move_only_function< R(Args...)>`.
+Derives from `ui::detail::MoveOnlyFunction< R(Args...)>`.
 
 See the primary template.
 
