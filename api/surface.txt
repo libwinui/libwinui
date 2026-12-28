@@ -2475,6 +2475,7 @@ class ui::CalendarViewControl : ui::Element, ui::GridProvider, ui::TableProvider
     protected void arrange_override(const Rect& final_rect, const ArrangeContext& context) override
     protected void render_override(Renderer& renderer, const RenderContext& context) const override
     protected bool pointer_override(const PointerEvent& e) override
+    protected bool wheel_override(const PointerEvent& e) override
     protected bool key_override(const KeyEvent& e) override
     protected void tick_override(Duration delta) override
     protected void enabled_changed() override

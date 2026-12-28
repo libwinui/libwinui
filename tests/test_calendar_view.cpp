@@ -8,7 +8,9 @@
 #include "winui/testing/TestRenderer.hpp"
 #include "winui/testing/WindowSeams.hpp"
 #include "winui/ui/AutomationTree.hpp"
+#include "winui/ui/Window.hpp"
 #include "winui/ui/datetime/CalendarView.hpp"
+#include "winui/ui/dialogs/Dialog.hpp"
 #include "winui/ui/input/ComboBox.hpp"
 #include "winui/ui/spec/Control.hpp"
 #include "winui/ui/spec/Spec.hpp"
@@ -17,6 +19,7 @@
 
 #include <chrono>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -395,4 +398,32 @@ TEST_CASE("The classic month calendar's footer goes to today", "[calendar-view][
     // Ctrl+PageDown moves a year, as in comctl32 5.81.
     calendar.handle_key(key(Key::PageDown, ModifierKeys{.ctrl = true}));
     CHECK(calendar.focused_date() == ymd(2027, 10, 19));
+}
+
+TEST_CASE("The wheel pages a CalendarView on a page and in a dialog", "[calendar_view]")
+{
+    HeadlessTextMeasurer  measurer;
+    Window                window;
+    Control<CalendarView> calendar;
+    CalendarView          spec{.display_date = Today, .control = calendar};
+    SECTION("page")
+    {
+        window.set_content(std::move(spec));
+    }
+    SECTION("dialog")
+    {
+        window.show_modal(Dialog{.content = std::move(spec)});
+    }
+    window.layout({800.0f, 800.0f}, measurer);
+    const auto turn = [&](float delta)
+    {
+        ui::testing::seams(window).handle_pointer(
+            {.position = calendar->bounds().center(), .action = PointerAction::Wheel, .wheel_delta = delta});
+    };
+    REQUIRE(calendar->display_date().month() == std::chrono::October);
+    turn(48.0f); // down, to what comes later
+    CHECK(calendar->display_date().month() == std::chrono::November);
+    turn(-48.0f);
+    turn(-48.0f);
+    CHECK(calendar->display_date().month() == std::chrono::September);
 }

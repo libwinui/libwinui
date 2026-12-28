@@ -1295,6 +1295,8 @@ private:
     // The window rect `owner`'s popup hangs from: the request's anchor (the owner by default), or
     // the rect inside it.
     [[nodiscard]] static Rect anchor_rect(const Element& owner, const PopupRequest& request);
+    // Whether the popup was opened from inside the modal, or from a popup that was.
+    [[nodiscard]] bool in_modal(const OpenPopup& popup) const;
     // Whether the popup is open and dismissed by a press outside it or Escape.
     [[nodiscard]] static bool light_dismiss(const OpenPopup& popup);
     /// Forgets the open popups whose owner or content was destroyed since the last layout().

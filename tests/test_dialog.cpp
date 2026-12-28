@@ -12,9 +12,11 @@
 #include "winui/ui/panels/Stack.hpp"
 #include "winui/ui/spec/Control.hpp"
 #include "winui/ui/text/AutoSuggestBox.hpp"
+#include "winui/ui/text/NumberBox.hpp"
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -574,4 +576,65 @@ TEST_CASE("A popup opened from inside the dialog draws over the dialog and its s
     REQUIRE(scrim);
     REQUIRE(suggestion);
     CHECK(*suggestion > *scrim);
+}
+
+TEST_CASE("The wheel steps a focused NumberBox in a modal", "[modal][number_box]")
+{
+    ContentDialogWindow w;
+    Control<NumberBox>  box;
+    w.window.show_modal(NumberBox{.value = 5.0, .control = box});
+    w.relayout();
+    w.window.focus_element(box);
+    ui::testing::seams(w.window).handle_pointer(
+        {.position = box->bounds().center(), .action = PointerAction::Wheel, .wheel_delta = -48.0f});
+    CHECK(box->value() == 6.0);
+}
+
+TEST_CASE("The wheel over a popup of the dialog turns the popup", "[content_dialog][modal][popup]")
+{
+    ContentDialogWindow         w;
+    Control<ui::AutoSuggestBox> box;
+    int                         dialog_turns = 0;
+    w.window.show_modal(
+        Dialog{.title = "Go to",
+               .on_wheel =
+                   [&](const PointerEvent&)
+               {
+                   ++dialog_turns;
+                   return ui::Handled;
+               },
+               .content = ui::AutoSuggestBox{.control = box}});
+    w.relayout();
+    ui::testing::set_focused(*box, true);
+    box->handle_text("S");
+    std::vector<std::string> suggestions;
+    for (int i = 0; i < 40; ++i)
+    {
+        suggestions.push_back("S" + std::to_string(i));
+    }
+    box->set_suggestions(std::move(suggestions));
+    w.relayout();
+    REQUIRE(box->is_suggestion_list_open());
+
+    const auto second_row = [&]() -> std::optional<Rect>
+    {
+        TestRenderer r;
+        w.window.render(r);
+        for (const RenderCommand& command : r.commands)
+        {
+            if (const auto* text = std::get_if<DrawTextRun>(&command); text != nullptr && text->text == "S1")
+            {
+                return text->bounds;
+            }
+        }
+        return std::nullopt;
+    };
+    const std::optional<Rect> before = second_row();
+    REQUIRE(before);
+    ui::testing::seams(w.window).handle_pointer(
+        {.position = before->center(), .action = PointerAction::Wheel, .wheel_delta = 10.0f});
+    const std::optional<Rect> after = second_row();
+    REQUIRE(after);
+    CHECK(after->y == before->y - 10.0f);
+    CHECK(dialog_turns == 0);
 }

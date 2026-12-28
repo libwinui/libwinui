@@ -1852,27 +1852,6 @@ void Window::render_frame(Renderer& renderer) const
     // Popups draw on top of the whole tree, inside the owner's transition_opacity(), so an owner's
     // own open/close fade (Flyout) covers its shadow and content together. One opened from inside
     // the modal, or from a popup that was, draws over the modal instead.
-    const auto in_modal = [this](const OpenPopup& popup)
-    {
-        for (const OpenPopup* p = &popup; p != nullptr;
-             p                  = p->parent >= 0 ? &open_popups_[static_cast<std::size_t>(p->parent)] : nullptr)
-        {
-            if (!p->alive())
-            {
-                return false;
-            }
-            const Element* root = p->owner;
-            while (root->parent() != nullptr)
-            {
-                root = root->parent();
-            }
-            if (root == modal_.get())
-            {
-                return true;
-            }
-        }
-        return false;
-    };
     const auto render_popup = [&](const OpenPopup& popup)
     {
         PopupRequest* request = popup.owner->popup_request();
@@ -2296,7 +2275,20 @@ void Window::handle_pointer(const PointerEvent& e)
                 set_focus(target);
             }
         }
-        modal_->handle_pointer(e);
+        if (e.action == PointerAction::Wheel)
+        {
+            // Over one of the modal's own popups, the turn is the popup's.
+            const auto     over   = std::find_if(open_popups_.rbegin(),
+                                                 open_popups_.rend(),
+                                                 [&](const OpenPopup& p)
+                                                 { return p.bounds.contains(e.position) && in_modal(p); });
+            Element* const target = over != open_popups_.rend() ? over->content : modal_.get();
+            (void)target->handle_wheel(e);
+        }
+        else
+        {
+            modal_->handle_pointer(e);
+        }
         sync_composition();
         sync_native();
         return;
@@ -4056,6 +4048,28 @@ Rect Window::anchor_rect(const Element& owner, const PopupRequest& request)
     }
     const Rect& inside = *request.anchor_rect;
     return Rect{bounds.x + inside.x, bounds.y + inside.y, inside.width, inside.height};
+}
+
+bool Window::in_modal(const OpenPopup& popup) const
+{
+    for (const OpenPopup* p = &popup; p != nullptr;
+         p                  = p->parent >= 0 ? &open_popups_[static_cast<std::size_t>(p->parent)] : nullptr)
+    {
+        if (!p->alive())
+        {
+            return false;
+        }
+        const Element* root = p->owner;
+        while (root->parent() != nullptr)
+        {
+            root = root->parent();
+        }
+        if (root == modal_.get())
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Window::light_dismiss(const OpenPopup& popup)
