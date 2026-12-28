@@ -10,6 +10,8 @@
 #include "winui/ui/panels/Stack.hpp"
 #include "winui/ui/panes/ResizeGripper.hpp"
 #include "winui/ui/panes/Splitter.hpp"
+#include "winui/ui/scrolling/Scroll.hpp"
+#include "winui/ui/spec/Control.hpp"
 #include "winui/ui/text/PasswordBox.hpp"
 #include "winui/ui/text/Text.hpp"
 #include "winui/ui/text/TextBox.hpp"
@@ -173,4 +175,21 @@ TEST_CASE("An open popup is hit first, and does not inherit the cursor of the tr
     REQUIRE(w.window.cursor_at(box->bounds().center()) == CursorShape::IBeam);
     // The popup's own frame asks for nothing, so it shows the arrow, not the panel's hand.
     REQUIRE(w.window.cursor_at({popup.x + 2.0f, popup.y + 2.0f}) == CursorShape::Arrow);
+}
+
+TEST_CASE("The cursor follows what a zoomed view shows under it", "[cursor][scroll]")
+{
+    HeadlessTextMeasurer measurer;
+    Window               window;
+    Control<Scroll>      view;
+    window.set_content(
+        Scroll{.height  = 200.0f,
+               .control = view,
+               .content = VerticalStack{.content = {Button{.text = "Plain", .height = 60.0f}, TextBox{.height = 40.0f}}}});
+    window.layout({300.0f, 200.0f}, measurer);
+    view->set_zoom_mode(ScrollZoomMode::Enabled);
+    view->zoom_to(2.0f, Point{0.0f, 0.0f}, {.animation_mode = ScrollAnimationMode::Disabled});
+    window.layout({300.0f, 200.0f}, measurer);
+    CHECK(window.cursor_at({50.0f, 90.0f}) == CursorShape::Arrow);  // the button, down to 120
+    CHECK(window.cursor_at({50.0f, 160.0f}) == CursorShape::IBeam); // the text box below it
 }
