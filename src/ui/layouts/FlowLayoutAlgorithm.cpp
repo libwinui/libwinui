@@ -156,6 +156,14 @@ std::optional<std::size_t> FlowLayoutAlgorithm::anchor_index(Size available, con
 
     if (anchor && *anchor < count)
     {
+        // Room for what was inserted in front, so the rows already there keep their elements.
+        if (collection_change_pending_ && !elements_.empty() && *anchor < first_index_)
+        {
+            const std::size_t inserted = first_index_ - *anchor;
+            elements_.insert(elements_.begin(), inserted, nullptr);
+            bounds_.insert(bounds_.begin(), inserted, Rect{});
+            first_index_ = *anchor;
+        }
         // An anchor outside the realized range starts a new one; one inside it (a slot a collection
         // change emptied) is simply filled.
         const bool in_range = *anchor >= first_index_ && *anchor - first_index_ < elements_.size();

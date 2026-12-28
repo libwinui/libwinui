@@ -15,6 +15,8 @@
 #include "winui/ui/collections/ListView.hpp"
 #include "winui/ui/collections/TileView.hpp"
 #include "winui/ui/input/Button.hpp"
+#include "winui/ui/layouts/TileLayout.hpp"
+#include "winui/ui/layouts/WrapLayout.hpp"
 #include "winui/ui/panels/Stack.hpp"
 #include "winui/ui/scrolling/Scroll.hpp"
 #include "winui/ui/spec/Control.hpp"
@@ -807,6 +809,33 @@ TEST_CASE("a keyed ForEach re-seats its rows through a reorder", "[spec][dynamic
     CHECK(rows->try_get_element(4) == elements[4]);
 }
 
+TEST_CASE("a ForEach keeps its rows when several are inserted in front", "[spec][dynamic][foreach][key]")
+{
+    Property<std::vector<Song>>    model{songs(4)};
+    ui::Control<ui::ForEach<Song>> rows;
+    Hosted                         host{ui::ForEach{
+        .items   = ui::bind(model),
+        .key     = &Song::id,
+        .control = rows,
+        .item    = [](const Song& song) -> ui::Spec { return ui::Text{.text = song.title, .height = 20.0f}; },
+    }};
+    std::vector<const Element*>    elements;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        elements.push_back(rows->try_get_element(i));
+    }
+
+    model.update([](std::vector<Song>& v)
+                 { v.insert(v.begin(), {Song{8, "Song 8"}, Song{9, "Song 9"}, Song{10, "Song 10"}}); });
+    host.layout();
+    REQUIRE(rows->item_count() == 7);
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        CHECK(rows->try_get_element(i + 3) == elements[i]);
+        CHECK(rows->try_get_element(i + 3)->bounds().y == static_cast<float>(i + 3) * 20.0f);
+    }
+}
+
 TEST_CASE("a keyed ForEach takes a callable for its key", "[spec][dynamic][foreach][key]")
 {
     Property<std::vector<Song>>    model{songs(3)};
@@ -1231,4 +1260,52 @@ TEST_CASE("An item added to a list on a collapsed page is built once the page sh
     CHECK(rows->item_count() == 2);
     CHECK(rows->realized_count() == 2);
     CHECK(titles(*rows) == std::vector<std::string>{"a", "b"});
+}
+
+TEST_CASE("A ForEach in a wrapping layout keeps its rows when several are inserted in front",
+          "[spec][dynamic][foreach][key]")
+{
+    const auto check = [](ui::LayoutSpec layout)
+    {
+        Property<std::vector<Song>>    model{songs(6)};
+        ui::Control<ui::ForEach<Song>> rows;
+        Hosted                         host{ui::ForEach{
+            .items   = ui::bind(model),
+            .key     = &Song::id,
+            .layout  = std::move(layout),
+            .control = rows,
+            .item    = [](const Song& song) -> ui::Spec
+            { return ui::Text{.text = song.title, .width = 60.0f, .height = 20.0f}; },
+        }};
+        std::vector<const Element*>    elements;
+        for (std::size_t i = 0; i < 6; ++i)
+        {
+            elements.push_back(rows->try_get_element(i));
+        }
+
+        model.update(
+            [](std::vector<Song>& v)
+            { v.insert(v.begin(), {Song{8, "Song 8"}, Song{9, "Song 9"}, Song{10, "Song 10"}, Song{11, "Song 11"}}); });
+        host.layout();
+        REQUIRE(rows->item_count() == 10);
+        const Point origin = rows->try_get_element(0)->bounds().origin();
+        for (std::size_t i = 0; i < 6; ++i)
+        {
+            CAPTURE(i);
+            const Element* row = rows->try_get_element(i + 4);
+            CHECK(row == elements[i]);
+            REQUIRE(row != nullptr);
+            // Three to a line.
+            CHECK(row->bounds().x - origin.x == static_cast<float>((i + 4) % 3) * 60.0f);
+            CHECK(row->bounds().y - origin.y == static_cast<float>((i + 4) / 3) * 20.0f);
+        }
+    };
+    SECTION("wrap")
+    {
+        check(ui::WrapLayout{});
+    }
+    SECTION("tile")
+    {
+        check(ui::TileLayout{.min_item_width = 60.0f, .min_item_height = 20.0f});
+    }
 }
