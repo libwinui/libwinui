@@ -78,7 +78,9 @@ protected:
                                    theme.border_width);
         if (owner_->content_)
         {
-            owner_->content_->render(renderer, context);
+            // The tooltip's colors need not be the window's.
+            const Theme tip = theme.with_content_colors(theme.surfaces.tooltip_text, theme.surfaces.tooltip);
+            owner_->content_->render(renderer, context.with_theme(tip));
         }
     }
 

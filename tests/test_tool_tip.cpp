@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -400,4 +401,61 @@ TEST_CASE("A click on a ToolTip's anchor leaves no focus ring", "[tool_tip][focu
 
     ui::testing::seams(window).handle_key({Key::Escape, KeyAction::Down});
     CHECK(anchor->focus_visible());
+}
+
+TEST_CASE("A tooltip's content is drawn with the tooltip's own colors", "[tool_tip][popup]")
+{
+    struct Probe final : Element
+    {
+        mutable std::optional<ThemeColors> drawn;
+
+    protected:
+        Size measure_override(Size /*available*/, const MeasureContext& /*context*/) const override
+        {
+            return {40.0f, 20.0f};
+        }
+        void render_override(Renderer& /*renderer*/, const RenderContext& context) const override
+        {
+            drawn = context.theme.colors();
+        }
+    };
+    ToolTipWindow w;
+    w.window.set_theme(ThemeRequest{.mode = ThemeMode::Dark, .variant = ThemeVariant::Metro});
+    const Probe* probe = w.tip->set_content(std::make_unique<Probe>());
+    w.relayout();
+    ui::testing::seams(w.window).handle_pointer(move(w.tip->bounds().center()));
+    w.window.tick(1000ms);
+    w.relayout();
+    TestRenderer renderer;
+    w.window.render(renderer);
+    REQUIRE(probe->drawn);
+    CHECK(probe->drawn->text == w.window.theme().surfaces.tooltip_text);
+    CHECK(probe->drawn->background == w.window.theme().surfaces.tooltip);
+}
+
+TEST_CASE("A tooltip's text takes the tooltip's own text color", "[tool_tip][popup]")
+{
+    ToolTipWindow w;
+    // Windows 8's tooltips are white in the dark theme too, where the page's text is white.
+    w.window.set_theme(ThemeRequest{.mode = ThemeMode::Dark, .variant = ThemeVariant::Metro});
+    w.relayout();
+    ui::testing::seams(w.window).handle_pointer(move(w.tip->bounds().center()));
+    w.window.tick(1000ms);
+    REQUIRE(w.tip->is_open());
+    w.relayout();
+
+    TestRenderer renderer;
+    w.window.render(renderer);
+    bool found = false;
+    for (const RenderCommand& command : renderer.commands)
+    {
+        const auto* run = std::get_if<DrawTextRun>(&command);
+        if (run != nullptr && run->text == "Saves the current document")
+        {
+            CHECK(run->color == w.window.theme().surfaces.tooltip_text);
+            CHECK(run->color != w.window.theme().surfaces.tooltip);
+            found = true;
+        }
+    }
+    CHECK(found);
 }
