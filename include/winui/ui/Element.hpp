@@ -1144,8 +1144,8 @@ public:
         }
         extras().cursor = shape;
     }
-    /// The control's own cursor at `p` (window-client DIPs, inside bounds()) when set_cursor() has
-    /// set none: IBeam over a TextBox's text, Hand over a hyperlink,
+    /// The control's own cursor at `p` (in this element's layout coordinates, inside bounds()) when
+    /// set_cursor() has set none: IBeam over a TextBox's text, Hand over a hyperlink,
     /// a resize arrow over a splitter. nullopt (the default) leaves it to the ancestors. Window
     /// asks the innermost element under the pointer first, then each parent in turn, and the first
     /// answer wins.
@@ -2764,6 +2764,15 @@ struct TreeAccess
         AutomationProviders out;
         element.automation_providers(out);
         return out;
+    }
+    // `p`, in the coordinates `element` is drawn in, in its own and then in its children's.
+    [[nodiscard]] static inline Point to_local(const Element& element, Point p)
+    {
+        return element.to_local(p);
+    }
+    [[nodiscard]] static inline Point map_to_children(const Element& element, Point p)
+    {
+        return element.map_to_children(p);
     }
     static inline void collect_live(Element& element, std::vector<Element*>& out)
     {

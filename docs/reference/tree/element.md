@@ -755,7 +755,7 @@ Sets or clears (nullopt) the cursor; [Window](window.md) picks it up the next ti
 virtual std::optional<CursorShape> cursor_at(Point) const
 ```
 
-The control's own cursor at `p` (window-client DIPs, inside [bounds()](#bounds)) when [set_cursor()](#set_cursor) has set none: IBeam over a [TextBox](../controls/text-box.md#uitextbox)'s text, Hand over a hyperlink, a resize arrow over a splitter. nullopt (the default) leaves it to the ancestors. [Window](window.md) asks the innermost element under the pointer first, then each parent in turn, and the first answer wins.
+The control's own cursor at `p` (in this element's layout coordinates, inside [bounds()](#bounds)) when [set_cursor()](#set_cursor) has set none: IBeam over a [TextBox](../controls/text-box.md#uitextbox)'s text, Hand over a hyperlink, a resize arrow over a splitter. nullopt (the default) leaves it to the ancestors. [Window](window.md) asks the innermost element under the pointer first, then each parent in turn, and the first answer wins.
 
 ## accessibility
 

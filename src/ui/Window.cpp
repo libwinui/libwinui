@@ -256,13 +256,20 @@ private:
 
 // Found the way hit_region() finds its element: automation_children(), topmost first. A path rather
 // than parent() links, because a popup's content hangs from its owner, not from its surface.
-bool path_to_innermost(Element* e, Point p, std::vector<const Element*>& path)
+// Each comes with `p` in its own coordinates.
+bool path_to_innermost(Element* e, Point p, std::vector<std::pair<const Element*, Point>>& path)
 {
-    if (e == nullptr || e->visibility() != Visibility::Visible || !e->is_hit_test_visible() || !e->bounds().contains(p))
+    if (e == nullptr || e->visibility() != Visibility::Visible || !e->is_hit_test_visible())
     {
         return false;
     }
-    path.push_back(e);
+    p = detail::TreeAccess::to_local(*e, p);
+    if (!e->bounds().contains(p))
+    {
+        return false;
+    }
+    path.emplace_back(e, p);
+    p = detail::TreeAccess::map_to_children(*e, p);
     std::vector<Element*> children;
     e->automation_children(children);
     for (auto it = children.rbegin(); it != children.rend(); ++it)
@@ -2482,15 +2489,16 @@ CursorShape Window::resolve_cursor(Point position) const
     }
     // Up from the element under the pointer, each element's cursor() first, then its
     // cursor_at() the pointer. It stops at the root, so a popup does not inherit the cursor of the tree below.
-    std::vector<const Element*> path;
+    std::vector<std::pair<const Element*, Point>> path;
     (void)path_to_innermost(root, position, path);
     for (auto it = path.rbegin(); it != path.rend(); ++it)
     {
-        if (const std::optional<CursorShape> shape = (*it)->cursor())
+        const auto [element, local] = *it;
+        if (const std::optional<CursorShape> shape = element->cursor())
         {
             return *shape;
         }
-        if (const std::optional<CursorShape> shape = (*it)->cursor_at(position))
+        if (const std::optional<CursorShape> shape = element->cursor_at(local))
         {
             return *shape;
         }
