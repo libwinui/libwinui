@@ -25,8 +25,9 @@ jobs:
         - { name: Windows MSVC,      os: windows-2025, compiler: cl,       package: true }
         - { name: Windows clang-cl,  os: windows-2025, compiler: clang-cl, package: true }
         - { name: Windows MSVC ASan, os: windows-2025, compiler: cl,       package: false, flags: -DLIBWINUI_ENABLE_ASAN=ON -DLIBWINUI_BUILD_EXAMPLES=OFF -DLIBWINUI_BUILD_MODULES=OFF }
-        # The platform-independent half: there is no Linux backend, so no examples and no package.
+        # The platform-independent half: there is no Linux or macOS backend, so no examples and no package.
         - { name: Linux GCC,         os: ubuntu-24.04, compiler: g++-14,   package: false }
+        - { name: macOS Clang,       os: macos-15,     compiler: clang++,  package: false }
 
     steps:
     - name: Checkout Code
@@ -45,6 +46,10 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y g++-14 ninja-build
+
+    - name: Install Ninja
+      if: runner.os == 'macOS'
+      run: brew install ninja
 
     # The runner's own LLVM lags behind its MSVC standard library, which wants the latest clang.
     - name: Install LLVM
