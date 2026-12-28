@@ -1448,7 +1448,8 @@ private:
     // ---- timers (after(), every()) ----
     struct Timer; // Window.cpp
     std::vector<std::unique_ptr<Timer>> timers_;
-    struct WindowCommand; // Window.cpp: add_command()
+    bool                                running_timers_ = false; // in run_timers()
+    struct WindowCommand;                                        // Window.cpp: add_command()
     std::vector<std::unique_ptr<WindowCommand>> commands_;
     double                                      timer_clock_ms_ = 0.0; // the sum of every tick()'s delta
     std::optional<double>                       element_wake_ms_;      // Element::request_tick_in(), on timer_clock_ms_

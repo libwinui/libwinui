@@ -604,7 +604,8 @@ void Window::run_timers()
 {
     // A timer added by one that runs here waits for the next tick. By index and through the
     // pointer: a handler may add timers, which moves the vector but not the timers.
-    const std::size_t count = timers_.size();
+    const std::size_t count  = timers_.size();
+    const bool        nested = std::exchange(running_timers_, true);
     for (std::size_t i = 0; i < count; ++i)
     {
         Timer* timer = timers_[i].get();
@@ -627,7 +628,11 @@ void Window::run_timers()
         // Erased only after the loop, so the handler may cancel its own timer.
         timer->fn();
     }
-    std::erase_if(timers_, [](const std::unique_ptr<Timer>& timer) { return timer->finished(); });
+    running_timers_ = nested;
+    if (!nested) // else the timer whose handler shows a dialog is still running
+    {
+        std::erase_if(timers_, [](const std::unique_ptr<Timer>& timer) { return timer->finished(); });
+    }
 }
 
 Window::~Window()

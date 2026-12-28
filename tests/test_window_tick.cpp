@@ -187,6 +187,30 @@ TEST_CASE("post_after() runs once with nothing to keep", "[window][tick][timer]"
     REQUIRE_FALSE(ui.window().next_wake().has_value());
 }
 
+TEST_CASE("a timer whose handler ticks the window outlives that tick", "[window][tick][timer]")
+{
+    HeadlessUI ui = create_headless();
+    ui.window().set_content(ui.text("Idle"));
+    auto                     owned = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = owned;
+    bool                     alive = false;
+    int                      later = 0;
+    ui.window().post_after(10ms,
+                           [&ui, &alive, watch, owned = std::move(owned)]
+                           {
+                               // The nested tick may destroy this handler, so nothing after it reads a capture.
+                               bool&                    result = alive;
+                               const std::weak_ptr<int> mine   = watch;
+                               ui.window().tick(50ms); // what the loop of a dialog does
+                               result = !mine.expired();
+                           });
+    ui.window().post_after(20ms, [&] { ++later; });
+    ui.window().tick(15ms);
+    CHECK(alive);
+    CHECK(later == 1);
+    CHECK(watch.expired());
+}
+
 TEST_CASE("post_after() is dropped when the window closes first", "[window][tick][timer]")
 {
     HeadlessUI ui = create_headless();
