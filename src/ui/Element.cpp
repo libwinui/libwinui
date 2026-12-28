@@ -1314,7 +1314,15 @@ const Theme& Element::scoped_theme(const Theme& handed) const
     {
         Theme other = handed.with_dark_mode(dark);
         carry_token_edits(handed, handed.with_dark_mode(handed.dark), other);
-        x.scoped_theme      = std::make_unique<Theme>(std::move(other));
+        // In place, since controls keep a pointer to the theme they were measured with.
+        if (x.scoped_theme)
+        {
+            *x.scoped_theme = std::move(other);
+        }
+        else
+        {
+            x.scoped_theme = std::make_unique<Theme>(std::move(other));
+        }
         x.scoped_generation = handed.generation();
         x.scoped_dark       = dark;
     }

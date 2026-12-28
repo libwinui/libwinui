@@ -472,7 +472,6 @@ protected:
     void render_override(Renderer& renderer, const RenderContext& context) const override
     {
         const Theme& theme = context.theme;
-        last_theme_        = &theme;
         if (role_ == Role::GroupHeader)
         {
             if (content_)
@@ -2115,7 +2114,6 @@ void ListViewBase::start_item_drag(std::size_t item, Point pointer)
         return;
     }
     RenderRecording recording;
-    // Both sides lvalues: a temporary Theme here would leave the container caching a dangling one.
     container->render(recording, last_theme_ != nullptr ? *last_theme_ : Theme::default_light());
     dragging_ = std::move(args.items);
     // By id as well: the collection may change while the drag runs, which moves the indices.
@@ -2757,7 +2755,6 @@ bool ListViewBase::focus_ring_inside() const
 void ListViewBase::render_override(Renderer& renderer, const RenderContext& context) const
 {
     const Theme& theme = context.theme;
-    last_theme_        = &theme;
     draw_border(renderer, bounds(), background_.resolve(theme), border_brush_.resolve(theme), border_thickness_, 0.0f);
 
     const Rect view   = scroll_->bounds();

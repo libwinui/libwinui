@@ -374,3 +374,35 @@ TEST_CASE("A connected animation whose destination is destroyed before layout is
     host.layout();
     CHECK(service.animation("gone") == nullptr);
 }
+
+TEST_CASE("A ListView doesn't keep the theme it was drawn with", "[navigation_frame]")
+{
+    Host             host;
+    auto             owner = std::make_unique<ListViewControl>();
+    ListViewControl* list  = owner.get();
+    list->set_items({"Item 0", "Item 1"});
+    list->set_item_transitions({AddRemoveTransition{}});
+    list->set_height(200.0f);
+    host.show(std::move(owner));
+
+    // A flyout draws its content like this, and its theme is gone right after.
+    constexpr Color Marker{1.0f, 0.0f, 1.0f, 1.0f};
+    const Theme     passing = host.window.theme().with_content_colors(Marker);
+    TestRenderer    flyout;
+    list->render(flyout, passing);
+
+    list->remove_item(0); // draws the row once more, for the way out
+    host.layout();
+    TestRenderer during;
+    list->render(during, host.window.theme());
+    bool ghost = false;
+    for (const RenderCommand& c : during.commands)
+    {
+        if (const auto* t = std::get_if<DrawTextRun>(&c); t != nullptr && t->text == "Item 0")
+        {
+            ghost = true;
+            CHECK(t->color != Marker);
+        }
+    }
+    CHECK(ghost);
+}
