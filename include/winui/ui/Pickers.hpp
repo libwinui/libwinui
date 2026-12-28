@@ -67,8 +67,8 @@ LIBWINUI_EXPORT struct PickFileOptions
     std::string commit_button_text{};                          ///< The Open button's label; empty keeps "Open".
     /// Named types for the type box. They win over `extensions`.
     std::vector<FileType> file_types{};
-    /// Plain extensions (".txt", or "*"), one type-box entry each, plus one for all of them and
-    /// one for all files. Used when `file_types` is empty.
+    /// Plain extensions (".txt", or "*"), one type-box entry each, plus one for all of them
+    /// together. "*" alone is a single entry for all files. Used when `file_types` is empty.
     std::vector<std::string> extensions{};
     /// Which type-box entry starts selected, zero-based. Unset (the default) selects the
     /// first named type, or with `extensions` the entry for all of them.

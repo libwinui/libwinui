@@ -21,7 +21,7 @@ if (auto path = ui::pick_file(window, {.title      = "Pick an image",
 | `title` | `std::string` |  | The dialog caption; empty keeps the default. |
 | `commit_button_text` | `std::string` |  | The Open button's label; empty keeps "Open". |
 | `file_types` | `std::vector<FileType>` |  | Named types for the type box. They win over `extensions`. |
-| `extensions` | `std::vector<std::string>` |  | Plain extensions (".txt", or "*"), one type-box entry each, plus one for all of them and one for all files. Used when `file_types` is empty. |
+| `extensions` | `std::vector<std::string>` |  | Plain extensions (".txt", or "*"), one type-box entry each, plus one for all of them together. "*" alone is a single entry for all files. Used when `file_types` is empty. |
 | `initial_file_type` | `std::optional<std::size_t>` |  | Which type-box entry starts selected, zero-based. Unset (the default) selects the first named type, or with `extensions` the entry for all of them. |
 | `start_location` | `PickerLocation` | `PickerLocation::Unspecified` | The known folder to open in when `folder` is empty. |
 | `folder` | `std::filesystem::path` |  | The folder to open in, if it exists; absolute. Wins over `start_location`. |
