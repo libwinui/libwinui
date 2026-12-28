@@ -1620,7 +1620,6 @@ void TreeViewControl::drag_completed(DataPackageOperation result)
 void TreeViewControl::render_override(Renderer& renderer, const RenderContext& context) const
 {
     const Theme& theme = context.theme;
-    theme_             = &theme;
     renderer.push_clip(bounds());
     const bool multi = selection_mode_ == TreeViewSelectionMode::Multiple;
     const auto rows  = flatten();

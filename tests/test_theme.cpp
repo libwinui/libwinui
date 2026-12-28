@@ -4140,3 +4140,35 @@ TEST_CASE("on_theme_changed reports each newly resolved or pinned theme", "[them
     window.pin_theme(Theme::default_light());
     CHECK(dark == std::vector<bool>{true, false, false});
 }
+
+TEST_CASE("A requested_theme keeps its address when the theme above changes", "[theme][dark]")
+{
+    struct Probe final : Element
+    {
+        mutable const Theme* measured = nullptr;
+        mutable const Theme* drawn    = nullptr;
+
+    protected:
+        Size measure_override(Size /*available*/, const MeasureContext& context) const override
+        {
+            measured = &context.theme;
+            return {10.0f, 10.0f};
+        }
+        void render_override(Renderer& /*renderer*/, const RenderContext& context) const override
+        {
+            drawn = &context.theme;
+        }
+    };
+    const Theme          light = resolve_theme(ThemeRequest{.mode = ThemeMode::Light}, OsThemeSnapshot{});
+    HeadlessTextMeasurer measurer;
+    Probe                probe;
+    probe.set_requested_theme(ElementTheme::Dark);
+    (void)probe.measure({100.0f, 100.0f}, measurer, light);
+    REQUIRE(probe.measured != nullptr);
+
+    // A flyout measures its content with the window's theme and draws it with one of its own.
+    TestRenderer renderer;
+    probe.render(renderer, light.with_content_colors(colors::White));
+    CHECK(probe.drawn == probe.measured);
+    CHECK(probe.drawn->dark);
+}
