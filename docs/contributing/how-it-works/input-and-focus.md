@@ -62,7 +62,8 @@ never paint; the next `WM_PAINT` lays out and draws.
 1. **Drag in progress.** A running drag has the pointer to itself; the tree sees nothing until
    the drop.
 2. **Modal.** While a modal is open, only it receives pointer events. A press still focuses the
-   stop under it, within the modal's ring.
+   stop under it, within the modal's ring. A wheel turn over a popup opened from inside the modal
+   goes to that popup.
 3. **Popups.** A `Down` or `Up` inside an open popup goes to that popup only, topmost first (a
    submenu over its menu wins). A `Down` outside every popup and every popup owner
    light-dismisses the ones that allow it, and is swallowed when a popup closed. `Move` and

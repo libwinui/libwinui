@@ -219,6 +219,7 @@ protected:
     void               arrange_override(const Rect& final_rect, const ArrangeContext& context) override;
     void               render_override(Renderer& renderer, const RenderContext& context) const override;
     bool               pointer_override(const PointerEvent& e) override;
+    bool               wheel_override(const PointerEvent& e) override;
     bool               key_override(const KeyEvent& e) override;
     void               tick_override(Duration delta) override;
     void               enabled_changed() override;

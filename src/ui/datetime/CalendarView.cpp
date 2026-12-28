@@ -2666,14 +2666,19 @@ bool CalendarViewControl::pointer_override(const PointerEvent& e)
             }
             return false;
         case PointerAction::Wheel:
-            if (e.wheel_delta != 0.0f && !e.horizontal_wheel)
-            {
-                page(e.wheel_delta > 0.0f ? -1 : 1);
-                return true;
-            }
             return false;
     }
     return false;
+}
+
+bool CalendarViewControl::wheel_override(const PointerEvent& e)
+{
+    if (!is_enabled() || e.horizontal_wheel || e.wheel_delta == 0.0f)
+    {
+        return false;
+    }
+    page(e.wheel_delta > 0.0f ? 1 : -1);
+    return true;
 }
 
 bool CalendarViewControl::key_override(const KeyEvent& e)

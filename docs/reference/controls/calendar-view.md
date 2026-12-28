@@ -466,6 +466,14 @@ bool pointer_override(const PointerEvent& e) override
 
 A pointer event for this element: the element under the pointer, one inside it that did not handle the event, or the element holding the capture. The position is in layout coordinates ([handle_pointer()](../tree/element.md#handle_pointer)). Return true when the event did something here, and it goes no further up; a handled press also captures the pointer until its release. A control that acts on a press (a click, a toggle, a caret placed, a drag started) returns true for the press and its release, so a list row or a card around it does not act on the same click. Default: false.
 
+### wheel_override
+
+```cpp
+bool wheel_override(const PointerEvent& e) override
+```
+
+A wheel turn over this element ([handle_wheel()](../tree/element.md#handle_wheel)). Return true when it scrolled something here. Default: an element with no children hands it to [pointer_override()](#pointer_override) and returns false; one with children returns false.
+
 ### key_override
 
 ```cpp
