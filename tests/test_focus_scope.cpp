@@ -597,3 +597,63 @@ TEST_CASE("Reactivating the host window gives focus back to the stop that had it
     win.restore_focus();
     CHECK(win.focused() == first);
 }
+
+TEST_CASE("Activating the host window keeps focus that code moved while it was inactive", "[focus]")
+{
+    HeadlessUI     ui     = create_headless();
+    auto           stack  = std::make_unique<StackControl>(Orientation::Vertical);
+    ButtonControl* first  = stack->add(ui.button("One"));
+    ButtonControl* second = stack->add(ui.button("Two"));
+    ui.window().set_content(std::move(stack));
+    ui.layout({400, 300});
+
+    // Before the first activation, as an app does to pick where focus starts.
+    Window& win = ui.window();
+    REQUIRE(second->focus());
+    win.restore_focus(); // WM_SETFOCUS
+    CHECK(win.focused() == second);
+
+    // While deactivated, it wins over the stop the window remembered.
+    win.suspend_focus();
+    REQUIRE(first->focus());
+    win.restore_focus();
+    CHECK(win.focused() == first);
+}
+
+TEST_CASE("A start picked before the first layout is scrolled into view", "[focus][scroll]")
+{
+    HeadlessUI     ui     = create_headless();
+    auto           stack  = std::make_unique<StackControl>(Orientation::Vertical);
+    ButtonControl* first  = stack->add(ui.button("One"));
+    ButtonControl* second = stack->add(ui.button("Two"));
+    first->set_height(1000.0f);
+    auto           scroll = std::make_unique<ScrollControl>();
+    ScrollControl* view   = scroll.get();
+    scroll->set_child(std::move(stack));
+    ui.window().set_content(std::move(scroll));
+
+    Window& win = ui.window();
+    REQUIRE(second->focus());
+    ui.layout({400, 300});
+    REQUIRE(view->vertical_offset() == 0.0f);
+    win.restore_focus(); // WM_SETFOCUS
+    CHECK(win.focused() == second);
+    ui.layout({400, 300});
+    CHECK(view->vertical_offset() > 0.0f);
+}
+
+TEST_CASE("Activating the host window drops a start that is no stop any more", "[focus]")
+{
+    HeadlessUI     ui     = create_headless();
+    auto           stack  = std::make_unique<StackControl>(Orientation::Vertical);
+    ButtonControl* first  = stack->add(ui.button("One"));
+    ButtonControl* second = stack->add(ui.button("Two"));
+    ui.window().set_content(std::move(stack));
+    ui.layout({400, 300});
+
+    Window& win = ui.window();
+    REQUIRE(second->focus());
+    second->set_enabled(false);
+    win.restore_focus();
+    CHECK(win.focused() == first);
+}

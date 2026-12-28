@@ -45,7 +45,8 @@ The Win32 host (`src/platform/windows/Win32WindowHost.cpp`) does the translating
   pairs with a `Utf16Decoder` (an unpaired half becomes U+FFFD) before delivering UTF-8.
 - **Window focus**: `WM_KILLFOCUS` clears focus and remembers the stop that had it
   (`Window::suspend_focus()`); `WM_SETFOCUS` gives it back if it is still in the ring, else the
-  first stop (`Window::restore_focus()`).
+  first stop (`Window::restore_focus()`). When code focused an element while the window was
+  inactive, such as before it was first shown, `WM_SETFOCUS` keeps that one.
   `WM_SETFOCUS` also re-reads the keyboard layout, since the spell-check language may have changed
   while another app had focus.
 - **The cursor**: `WM_SETCURSOR`'s wParam is the window under the pointer. A native child's

@@ -949,7 +949,7 @@ window.on_key_preview([w = &window](const ui::KeyEvent& e) {
 void focus_content()
 ```
 
-Focus the first stop in the tab ring. The window does this on its own when it is first activated, so call it only to send focus back to the start later on.
+Focus the first stop in the tab ring. The window does this on its own when it is first activated and nothing has focus yet, so call it only to send focus back to the start later on. To start somewhere else, call [Element::focus()](element.md#focus) before the window is shown.
 
 ## focus_next
 
@@ -1023,7 +1023,7 @@ The host window lost keyboard focus: clear focus, remembering which stop had it.
 void restore_focus()
 ```
 
-The host window got keyboard focus back: refocus the stop [suspend_focus()](#suspend_focus) remembered if it is still in the ring, otherwise the first stop, as [focus_content()](#focus_content) does.
+The host window got keyboard focus back: keep focus where code moved it while the window was inactive, or refocus the stop [suspend_focus()](#suspend_focus) remembered if it is still in the ring, otherwise the first stop, as [focus_content()](#focus_content) does.
 
 ## focused
 

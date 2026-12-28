@@ -3297,8 +3297,21 @@ void Window::suspend_focus()
 
 void Window::restore_focus()
 {
+    rebuild_focus_order(); // drops focus from an element hidden or disabled since
     Element* const restore = suspended_focus_.get();
     suspended_focus_.reset(nullptr);
+    // Code moved focus while the host window was inactive, e.g. to pick where it starts before
+    // the first activation. That is newer than the stop remembered when focus left.
+    if (Element* const kept = focused())
+    {
+        // Before the first activation there was no spell checker and no layout to scroll in.
+        if (SpellChecker* checker = live_spell_checker())
+        {
+            kept->sync_spell_checker(*checker);
+        }
+        kept->bring_into_view();
+        return;
+    }
     if (restore == nullptr || !focus_element(restore))
     {
         focus_content();

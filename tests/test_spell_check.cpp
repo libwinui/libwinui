@@ -983,3 +983,20 @@ TEST_CASE("The gallery-shaped field shows red squiggles through the real checker
 }
 
 #endif // _WIN32
+
+TEST_CASE("A field focused before there was a spell checker is checked on activation", "[spellcheck][focus]")
+{
+    HeadlessTextMeasurer measurer;
+    Window               window;
+    TextBoxControl*      box = window.set_content(std::make_unique<TextBoxControl>("Ths"));
+    REQUIRE(box->focus());
+
+    TestSpellChecker checker;
+    checker.add_misspelling("Ths", {"This"});
+    seams(window).set_spell_checker(&checker);
+    window.layout({400.0f, 300.0f}, measurer);
+    window.restore_focus(); // WM_SETFOCUS
+    REQUIRE(window.focused() == box);
+    window.tick(std::chrono::seconds{2});
+    CHECK(box->spelling_errors().size() == 1);
+}
