@@ -631,6 +631,10 @@ Window::~Window()
     detail::unregister_window(this);
     // A window that dies while shown takes its OS window with it; on_closed() runs first.
     detail::destroy_native_window(*this);
+    if (drag_)
+    {
+        drag_detail::set_running(false); // else no other window could start a drag
+    }
 }
 
 void Window::close()
@@ -1973,6 +1977,7 @@ void Window::handle_closed()
     }
     force_close_pending_ = false;
     open_                = false;
+    end_drag(DataPackageOperation::None); // else no other window could start one
     if (closed_handler_)
     {
         closed_handler_();

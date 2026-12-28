@@ -201,3 +201,37 @@ TEST_CASE("external_drag() is true while a drag from another app is over the win
     CHECK_FALSE(w.external_drag().get());
     CHECK(seen == std::vector<bool>{true, false, true, false});
 }
+
+TEST_CASE("a window destroyed during a drag ends it", "[drag][external-drop]")
+{
+    {
+        testing::HeadlessUI ui;
+        auto                zone = std::make_unique<StackControl>(Orientation::Vertical);
+        zone->set_allow_drop(true);
+        ui.window().set_content(std::move(zone));
+        ui.layout({200, 100});
+        (void)testing::seams(ui.window()).handle_external_drag_enter(dropped_files(), {10, 10});
+        REQUIRE(DragDrop::active());
+    }
+    CHECK_FALSE(DragDrop::active());
+}
+
+TEST_CASE("a window closed during a drag ends it", "[drag][external-drop]")
+{
+    testing::HeadlessUI ui;
+    Window&             w    = ui.window();
+    auto                zone = std::make_unique<StackControl>(Orientation::Vertical);
+    zone->set_allow_drop(true);
+    int left = 0;
+    zone->on_drag_leave([&](const DragEventArgs&) { ++left; });
+    w.set_content(std::move(zone));
+    ui.layout({200, 100});
+    (void)testing::seams(w).handle_external_drag_enter(dropped_files(), {10, 10});
+    REQUIRE(DragDrop::active());
+
+    // The app keeps the Window, to show it again later.
+    testing::seams(w).handle_closed();
+    CHECK_FALSE(DragDrop::active());
+    CHECK_FALSE(w.external_drag().get());
+    CHECK(left == 1);
+}
