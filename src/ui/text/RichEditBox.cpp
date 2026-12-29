@@ -1077,7 +1077,8 @@ TextStyle RichEditBoxControl::base_style(const Theme& theme) const
     }
     if (font_size_)
     {
-        s.font_size = *font_size_;
+        s.font_size   = *font_size_;
+        s.line_height = 0.0f; // the theme's is for its own size
     }
     s.horizontal = TextAlign::Leading;
     return s;
@@ -1097,7 +1098,8 @@ std::vector<TextLayoutParagraph> RichEditBoxControl::layout_content() const
         }
         if (f.font_size)
         {
-            style.font_size = *f.font_size;
+            style.font_size   = *f.font_size;
+            style.line_height = 0.0f;
         }
         if (f.bold)
         {

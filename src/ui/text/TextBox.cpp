@@ -130,7 +130,8 @@ TextStyle TextBoxControl::text_style(const Theme& theme) const
     }
     if (font_size_)
     {
-        s.font_size = *font_size_;
+        s.font_size   = *font_size_;
+        s.line_height = 0.0f; // the theme's is for its own size
     }
     if (font_weight_)
     {
