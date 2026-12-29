@@ -488,6 +488,39 @@ TEST_CASE("RichEditBox renders each format run in its own style and color", "[ri
     CHECK(runs[1].style.weight == FontWeight::Regular);
 }
 
+TEST_CASE("RichEditBox drops the theme's line height for text with its own size", "[richeditbox]")
+{
+    Theme theme                  = Theme::light();
+    theme.text_style.line_height = 13.0f;
+    HeadlessTextMeasurer measurer;
+    RichEditBoxControl   box;
+    SECTION("the box's size")
+    {
+        box.set_font_size(24.0f);
+        box.set_text("large");
+    }
+    SECTION("a run's size")
+    {
+        box.set_spans({{"large", RichTextFormat{.font_size = 24.0f}}});
+    }
+    const Size size = box.measure({300.0f, Unbounded}, measurer, theme);
+    box.arrange({0.0f, 0.0f, 300.0f, size.height});
+
+    TestRenderer renderer;
+    box.render(renderer, theme);
+    const DrawTextRun* large = nullptr;
+    for (const RenderCommand& command : renderer.commands)
+    {
+        if (const auto* run = std::get_if<DrawTextRun>(&command); run != nullptr && run->text == "large")
+        {
+            large = run;
+        }
+    }
+    REQUIRE(large != nullptr);
+    CHECK(large->style.font_size == 24.0f);
+    CHECK(large->style.line_height == 0.0f);
+}
+
 TEST_CASE("RichEditBox squiggles misspellings and offers suggestions", "[richeditbox]")
 {
     TestSpellChecker checker;

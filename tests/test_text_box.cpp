@@ -792,6 +792,27 @@ TEST_CASE("Font properties, the foreground and selection_highlight_color reach t
     REQUIRE(green);
 }
 
+TEST_CASE("A TextBox with its own font size drops the theme's line height", "[textbox]")
+{
+    Theme theme                  = Theme::default_light();
+    theme.text_style.line_height = 13.0f;
+    HeadlessTextMeasurer measurer;
+    TextBoxControl       tb{"large"};
+    tb.set_font_size(24.0f);
+    const Size size = tb.measure({300.0f, Unbounded}, measurer, theme);
+    CHECK(size.height > 24.0f * HeadlessTextMeasurer::LineRatio);
+    tb.arrange({0, 0, size.width, size.height});
+
+    TestRenderer renderer;
+    tb.render(renderer, theme);
+    CHECK(std::ranges::any_of(renderer.commands,
+                              [](const RenderCommand& c)
+                              {
+                                  const auto* t = std::get_if<DrawTextRun>(&c);
+                                  return t != nullptr && t->text == "large" && t->style.line_height == 0.0f;
+                              }));
+}
+
 TEST_CASE("A password character masks the text and keeps it off the clipboard", "[textbox]")
 {
     TextBoxControl tb = make_text_box("secret");
