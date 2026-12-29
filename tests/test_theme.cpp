@@ -16,8 +16,13 @@
 #include "winui/testing/WindowSeams.hpp"
 #include "winui/ui/Element.hpp"
 #include "winui/ui/Window.hpp"
+#include "winui/ui/collections/ListView.hpp"
+#include "winui/ui/collections/TableView.hpp"
+#include "winui/ui/collections/TreeView.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/input/ToggleSwitch.hpp"
+#include "winui/ui/spec/Spec.hpp"
+#include "winui/ui/text/Text.hpp"
 #include "winui/ui/themes/ClassicPalette.hpp"
 #include "winui/ui/themes/EarlyPalette.hpp"
 #include "winui/ui/themes/Mdl2Palette.hpp"
@@ -26,7 +31,9 @@
 #include "winui/ui/themes/ThemeSource.hpp"
 
 #include <chrono>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -34,6 +41,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <cstddef>
 
@@ -4171,4 +4179,77 @@ TEST_CASE("A requested_theme keeps its address when the theme above changes", "[
     probe.render(renderer, light.with_content_colors(colors::White));
     CHECK(probe.drawn == probe.measured);
     CHECK(probe.drawn->dark);
+}
+
+TEST_CASE("The content of a filled selected row takes the selection's text color",
+          "[theme][high-contrast][list_view][tree_view][table_view]")
+{
+    const ThemeRequest request = GENERATE(ThemeRequest{.mode = ThemeMode::HighContrast, .variant = ThemeVariant::Fluent2},
+                                          ThemeRequest{.mode = ThemeMode::HighContrast, .variant = ThemeVariant::Fluent},
+                                          ThemeRequest{.variant = ThemeVariant::Windows9x});
+    const Theme          theme = resolve_theme(request, OsThemeSnapshot{});
+    HeadlessTextMeasurer measurer;
+    REQUIRE_FALSE(detail::controls(theme).list_item_subtle_selection);
+    REQUIRE(theme.colors().selection_text != theme.colors().text);
+
+    const auto check = [&](Element& element)
+    {
+        (void)element.measure(Size{200.0f, 200.0f}, measurer, theme);
+        element.arrange(Rect{0.0f, 0.0f, 200.0f, 200.0f});
+        testing::TestRenderer renderer;
+        element.render(renderer, theme);
+        std::optional<Color> one;
+        std::optional<Color> two;
+        for (const RenderCommand& command : renderer.commands)
+        {
+            if (const auto* run = std::get_if<DrawTextRun>(&command))
+            {
+                if (run->text == "One")
+                {
+                    one = run->color;
+                }
+                else if (run->text == "Two")
+                {
+                    two = run->color;
+                }
+            }
+        }
+        REQUIRE(one);
+        REQUIRE(two);
+        CHECK(*one == theme.colors().selection_text);
+        CHECK(*two == theme.colors().text);
+    };
+    SECTION("TreeView")
+    {
+        TreeViewControl tree;
+        tree.set_roots({TreeNode{.text = "One"}, TreeNode{.text = "Two"}});
+        tree.set_item_template([](const TreeNode& node) { return std::make_unique<TextControl>(node.text); });
+        tree.select("One");
+        check(tree);
+    }
+    SECTION("ListView")
+    {
+        ListViewControl list;
+        list.set_item_template([](std::size_t i) { return std::make_unique<TextControl>(i == 0 ? "One" : "Two"); });
+        list.set_item_count(2);
+        list.set_selected_index(0);
+        check(list);
+    }
+    SECTION("TableView")
+    {
+        if (request.mode == ThemeMode::HighContrast)
+        {
+            return; // rings the selected row, with no fill
+        }
+        const auto table =
+            ui::TableView<std::string>{
+                .items        = std::vector<std::string>{"One", "Two"},
+                .columns      = {{.header = "Name",
+                                  .width  = 120.0f,
+                                  .cell   = [](std::string& name) -> ui::Spec { return ui::Text{.text = name}; }}},
+                .selected_row = std::size_t{0},
+            }
+                .build();
+        check(*table);
+    }
 }

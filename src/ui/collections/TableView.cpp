@@ -858,10 +858,10 @@ protected:
 
         // The row's text: the primary text color where the row is never filled, HighlightText on
         // a Highlight-filled selection, and the disabled text color on a disabled grid.
-        const Color text_color = !enabled             ? theme.colors().text_disabled
-                                 : subtle || contrast ? theme.colors().text
-                                 : selected           ? theme.colors().selection_text
-                                                      : theme.colors().text;
+        const bool  filled     = enabled && selected && !subtle && !contrast; // with the selection color
+        const Color text_color = !enabled ? theme.colors().text_disabled
+                                 : filled ? theme.colors().selection_text
+                                          : theme.colors().text;
         const auto& cells      = cells_of(row);
 
         const Thickness base_padding = cell_padding(theme, owner_->row_height_);
@@ -906,7 +906,14 @@ protected:
             if (content != nullptr)
             {
                 renderer.push_clip(cell);
-                content->render(renderer, context);
+                if (filled && content != owner_->editor_.get()) // the editor fills its own field
+                {
+                    content->render(renderer, context.with_theme(theme.with_content_colors(text_color)));
+                }
+                else
+                {
+                    content->render(renderer, context);
+                }
                 renderer.pop_clip();
             }
             else
