@@ -1713,7 +1713,14 @@ void TreeViewControl::render_override(Renderer& renderer, const RenderContext& c
         const auto content = contents_.find(row.node);
         if (item_template_ && content != contents_.end() && content->second)
         {
-            content->second->render(renderer, context);
+            if (selected && is_enabled() && !detail::controls(theme).list_item_subtle_selection)
+            {
+                content->second->render(renderer, context.with_theme(theme.with_content_colors(text_color)));
+            }
+            else
+            {
+                content->second->render(renderer, context);
+            }
         }
         else
         {

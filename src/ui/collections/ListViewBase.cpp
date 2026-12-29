@@ -490,7 +490,11 @@ protected:
         if (owner_.kind_ == ListViewBase::Kind::List)
         {
             render_list_chrome(renderer, theme);
-            if (content_)
+            if (content_ && owner_.is_enabled() && selected() && !detail::controls(theme).list_item_subtle_selection)
+            {
+                content_->render(renderer, context.with_theme(theme.with_content_colors(theme.colors().selection_text)));
+            }
+            else if (content_)
             {
                 content_->render(renderer, context);
             }
