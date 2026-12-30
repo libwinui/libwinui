@@ -2,6 +2,7 @@
 #include "winui/ui/input/Rating.hpp"
 
 #include "../../render/ControlGlyphs.hpp"
+#include "../themes/ControlChrome.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/DirtyFlags.hpp"
 #include "winui/core/Geometry.hpp"
@@ -389,12 +390,12 @@ void RatingControl::render_override(Renderer& renderer, const RenderContext& con
     {
         fill_count = std::clamp(*preview_count_, 0.0, static_cast<double>(max_rating_));
         // Accent once a value exists, else the placeholder color, which is the outline's.
-        fill_color = value_ ? theme.colors().accent : theme.colors().text.with_alpha(0.6f);
+        fill_color = value_ ? detail::mark_colors(theme).fill : theme.colors().text.with_alpha(0.6f);
     }
     else if (value_)
     {
         fill_count = *value_;
-        fill_color = is_enabled() ? theme.colors().accent : theme.colors().text_disabled;
+        fill_color = is_enabled() ? detail::mark_colors(theme).fill : theme.colors().text_disabled;
     }
     else if (placeholder_value_)
     {

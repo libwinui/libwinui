@@ -1,16 +1,25 @@
 // SPDX-License-Identifier: MIT
 #include "winui/core/Color.hpp"
+#include "winui/core/Geometry.hpp"
+#include "winui/render/Renderer.hpp"
+#include "winui/testing/HeadlessUI.hpp"
+#include "winui/testing/TestRenderer.hpp"
+#include "winui/ui/input/Rating.hpp"
+#include "winui/ui/status/InfoBadge.hpp"
 #include "winui/ui/themes/ClassicPalette.hpp"
 #include "winui/ui/themes/Palette.hpp"
 #include "winui/ui/themes/Theme.hpp"
 #include "winui/ui/themes/ThemeSource.hpp"
 
+#include <algorithm>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 
 using namespace ui;
 
@@ -60,7 +69,51 @@ std::vector<NamedTheme> every_theme()
     return themes;
 }
 
+// The WCAG contrast ratio of two opaque colors, 1 (the same) to 21.
+float contrast(const Color& a, const Color& b)
+{
+    const auto luminance = [](const Color& c)
+    {
+        const auto linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * linear(c.r) + 0.7152f * linear(c.g) + 0.0722f * linear(c.b);
+    };
+    const auto [low, high] = std::minmax({luminance(a), luminance(b)});
+    return (high + 0.05f) / (low + 0.05f);
+}
+
 } // namespace
+
+TEST_CASE("Rating stars and badges show on the page in every theme", "[theme][theme-colors][rating-control][info-badge]")
+{
+    for (const NamedTheme& named : every_theme())
+    {
+        INFO(named.name);
+        const Theme&                  theme = named.theme;
+        testing::HeadlessTextMeasurer measurer;
+
+        RatingControl rating{1, 1.0};
+        const Size    rating_size = rating.measure({200.0f, Unbounded}, measurer, theme);
+        rating.arrange({0.0f, 0.0f, rating_size.width, rating_size.height});
+        testing::TestRenderer stars;
+        rating.render(stars, theme);
+        REQUIRE(stars.count_of<DrawTextRun>() == 2); // the outline, then the filled star over it
+        const auto* star = std::get_if<DrawTextRun>(&stars.commands.back());
+        REQUIRE(star);
+        CHECK(contrast(star->color, theme.colors().background) > 1.5f);
+
+        InfoBadgeControl badge{7};
+        const Size       badge_size = badge.measure({200.0f, Unbounded}, measurer, theme);
+        badge.arrange({0.0f, 0.0f, badge_size.width, badge_size.height});
+        testing::TestRenderer pill;
+        badge.render(pill, theme);
+        const auto* fill = std::get_if<FillRoundedRect>(&pill.commands.front());
+        const auto* text = std::get_if<DrawTextRun>(&pill.commands.back());
+        REQUIRE(fill);
+        REQUIRE(text);
+        CHECK(contrast(fill->color, theme.colors().background) > 1.5f);
+        CHECK(contrast(text->color, fill->color) > 1.5f);
+    }
+}
 
 TEST_CASE("Every theme fills the roles a custom control reads from theme.colors()", "[theme][theme-colors]")
 {

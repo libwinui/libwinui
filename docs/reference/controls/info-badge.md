@@ -274,7 +274,7 @@ The severity a badge takes its background color from.
 
 | Value | |
 | --- | --- |
-| `Default` | the accent fill |
+| `Default` | the accent, or the selection color in a theme without an accent |
 | `Attention` | the attention fill |
 | `Informational` | the solid neutral fill |
 | `Success` | the success fill |
