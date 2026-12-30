@@ -50,6 +50,10 @@ constexpr float TickGap      = 4.0f;
 constexpr float MinTickGap   = 20.0f;
 constexpr int   MaxTickMarks = 512; // the same cap render_classic() puts on a runaway frequency
 
+// A gradient track (a color channel) shows at least this much color across, whatever the theme's
+// own groove measures.
+constexpr float MinGradientThickness = 4.0f;
+
 // Duplicates Button.cpp's select_visual(). Only Button and Slider need it, so it stays out of Theme.
 const ButtonVisual& accent_for_state(const Theme& theme, ButtonState state)
 {
@@ -280,7 +284,8 @@ Point SliderControl::thumb_center() const
 
 Rect SliderControl::track_bounds(const Theme& theme) const
 {
-    const float thickness = detail::controls(theme).slider_track_thickness;
+    const float own       = detail::controls(theme).slider_track_thickness;
+    const float thickness = track_gradient_ ? std::max(own, MinGradientThickness) : own;
     if (horizontal())
     {
         return Rect{bounds().left(), bounds().top() + (bounds().height - thickness) * 0.5f, bounds().width, thickness};
@@ -488,6 +493,15 @@ void SliderControl::tick_override(Duration delta)
     }
 }
 
+void SliderControl::render_track_gradient(Renderer& renderer, const Rect& track, float radius) const
+{
+    if (track_gradient_checkerboard_)
+    {
+        renderer.fill_rect_pattern(track, Pattern::Checkerboard50, colors::White, Color::from_rgba(205, 205, 205));
+    }
+    renderer.fill_rounded_rect_gradient(track, radius, *track_gradient_);
+}
+
 // comctl32's paint order: channel, ticks, thumb, focus rect. Only the stock style (ticks on the
 // far side, thumb pointing at them) is modeled; nothing here asks for TBS_TOP or TBS_BOTH.
 void SliderControl::render_classic(Renderer& renderer, const Theme& theme) const
@@ -524,11 +538,19 @@ void SliderControl::render_classic(Renderer& renderer, const Theme& theme) const
     };
 
     // ---- channel ----
-    // DrawEdge(EDGE_SUNKEN, BF_RECT) two rings thick: the 4 px groove is all bevel, no interior.
-    const Rect channel_rect = rect(along_origin + g.channel_inset,
-                                   std::max(0.0f, along_extent - g.channel_inset * 2.0f),
-                                   origin + g.channel_offset,
-                                   detail::controls(theme).slider_track_thickness);
+    // DrawEdge(EDGE_SUNKEN, BF_RECT) two rings thick: the 4 px groove is all bevel, no interior. A
+    // gradient widens it on both sides to get one.
+    const float bevel        = theme.border_width * 2.0f;
+    const float groove       = detail::controls(theme).slider_track_thickness;
+    const float channel      = track_gradient_ ? std::max(groove, MinGradientThickness + bevel * 2.0f) : groove;
+    const Rect  channel_rect = rect(along_origin + g.channel_inset,
+                                    std::max(0.0f, along_extent - g.channel_inset * 2.0f),
+                                    origin + g.channel_offset - (channel - groove) * 0.5f,
+                                    channel);
+    if (track_gradient_)
+    {
+        render_track_gradient(renderer, channel_rect.inset(Thickness{bevel}), 0.0f);
+    }
     draw_bevel_border(renderer,
                       channel_rect,
                       BorderStyle::Sunken,
@@ -704,7 +726,8 @@ void SliderControl::render_block(Renderer& renderer, const Theme& theme) const
 
     // Two fills instead of a stroke: the border gradient runs across the groove, and only the fill
     // path takes an axis.
-    const float         thickness = detail::controls(theme).slider_track_thickness;
+    const float         own       = detail::controls(theme).slider_track_thickness;
+    const float         thickness = track_gradient_ ? std::max(own, MinGradientThickness + 2.0f) : own;
     const Rect          track     = horiz ? Rect{bounds().left() + b.track_inset,
                                                  thumb_c.y - thickness * 0.5f,
                                                  std::max(0.0f, bounds().width - b.track_inset * 2.0f),
@@ -719,7 +742,14 @@ void SliderControl::render_block(Renderer& renderer, const Theme& theme) const
     const Rect groove = track.inset(Thickness{1.0f});
     if (groove.width > 0.0f && groove.height > 0.0f)
     {
-        renderer.fill_rounded_rect(groove, 0.0f, b.track_fill);
+        if (track_gradient_)
+        {
+            render_track_gradient(renderer, groove, 0.0f);
+        }
+        else
+        {
+            renderer.fill_rounded_rect(groove, 0.0f, b.track_fill);
+        }
     }
 
     // Ticks sit in a band just past the thumb's row, which is the block's height across.
@@ -859,11 +889,7 @@ void SliderControl::render_override(Renderer& renderer, const RenderContext& con
 
     if (track_gradient_)
     {
-        if (track_gradient_checkerboard_)
-        {
-            renderer.fill_rect_pattern(track, Pattern::Checkerboard50, colors::White, Color::from_rgba(205, 205, 205));
-        }
-        renderer.fill_rounded_rect_gradient(track, track_radius, *track_gradient_);
+        render_track_gradient(renderer, track, track_radius);
     }
     else
     {

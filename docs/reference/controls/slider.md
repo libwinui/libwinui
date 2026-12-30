@@ -291,7 +291,7 @@ Redraws; the value itself does not change.
 void set_track_gradient(std::optional<LinearGradientBrush> gradient, bool checkerboard = false)
 ```
 
-Draws the whole track with `gradient`, in place of the neutral track and the accent fill up to the thumb. `checkerboard` draws a 50% checkerboard (Pattern::Checkerboard50) behind the gradient first, so a channel whose stops carry partial alpha looks translucent. std::nullopt restores the default track. The retro (95/98/2000) bevel track ignores the gradient.
+Draws the whole track with `gradient`, in place of the neutral track and the accent fill up to the thumb. `checkerboard` draws a 50% checkerboard (Pattern::Checkerboard50) behind the gradient first, so a channel whose stops carry partial alpha looks translucent. std::nullopt restores the default track. A theme whose groove is too thin to show the colors draws a thicker one.
 
 ### on_value_changed
 

@@ -223,8 +223,8 @@ public:
     /// Draws the whole track with `gradient`, in place of the neutral track and the accent fill
     /// up to the thumb. `checkerboard` draws a 50% checkerboard (Pattern::Checkerboard50) behind
     /// the gradient first, so a channel whose stops carry partial alpha looks translucent.
-    /// std::nullopt restores the default track. The retro (95/98/2000) bevel track ignores the
-    /// gradient.
+    /// std::nullopt restores the default track. A theme whose groove is too thin to show the
+    /// colors draws a thicker one.
     inline void set_track_gradient(std::optional<LinearGradientBrush> gradient, bool checkerboard = false)
     {
         track_gradient_              = std::move(gradient);
@@ -337,6 +337,8 @@ private:
     [[nodiscard]] bool rings_whole_control(const Theme& theme) const;
     [[nodiscard]] Rect focus_container(const Theme& theme) const;
     void               render_classic(Renderer& renderer, const Theme& theme) const;
+    // Draws `track_gradient_`, over its checkerboard when it has one. Only while it is set.
+    void render_track_gradient(Renderer& renderer, const Rect& track, float radius) const;
     // `gap` is where the outside tick rows start from the track's edge, `length` how long a
     // tick is. Fluent uses 4 and 4, Aero its thumb-row edge and 4 for ButtonBlock.
     void render_ticks(Renderer&    renderer,
