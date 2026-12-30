@@ -843,8 +843,9 @@ LIBWINUI_EXPORT struct Theme
     }
 
     /// A copy of this theme for drawing a container's content. Content in the default text color
-    /// draws in `text`, and content that reads the background, such as a control that blends into
-    /// its surface, sees `background` when one is given. A container whose surface differs from
+    /// draws in `text`, and so does secondary text in a theme that has no color of its own for it.
+    /// Content that reads the background, such as a control that blends into its surface, sees
+    /// `background` when one is given. A container whose surface differs from
     /// the page, such as a card, a popup or an accent-filled box, draws its children with it.
     ///
     /// Example:

@@ -392,7 +392,11 @@ Theme Theme::classic(const ThemeColors& roles, bool hot_track, const char* font_
 
 Theme Theme::with_content_colors(Color text, std::optional<Color> background) const
 {
-    Theme theme        = *this;
+    Theme theme = *this;
+    if (colors_.text_secondary == colors_.text) // a theme without a secondary color
+    {
+        theme.colors_.text_secondary = text;
+    }
     theme.colors_.text = text;
     if (background)
     {

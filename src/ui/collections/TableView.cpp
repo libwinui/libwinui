@@ -874,6 +874,7 @@ protected:
         const TableViewControl::RealizedRow* realized = owner_->realized(row);
         const bool                           editing  = this->editing();
 
+        std::optional<Theme> row_theme; // for the template cells of a filled row
         // The one place a cell is drawn: its editor, its template Element or its text, then its
         // trailing grid line.
         const auto draw_cell = [&](std::size_t c)
@@ -906,9 +907,13 @@ protected:
             if (content != nullptr)
             {
                 renderer.push_clip(cell);
-                if (filled && content != owner_->editor_.get()) // the editor fills its own field
+                if (filled && !(editing && content == owner_->edit_box_)) // the TextBox fills its own field
                 {
-                    content->render(renderer, context.with_theme(theme.with_content_colors(text_color)));
+                    if (!row_theme)
+                    {
+                        row_theme = detail::selected_row_theme(theme, text_color);
+                    }
+                    content->render(renderer, context.with_theme(*row_theme));
                 }
                 else
                 {

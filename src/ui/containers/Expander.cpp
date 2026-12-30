@@ -22,6 +22,7 @@
 #ifndef LIBWINUI_MODULE
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -360,11 +361,12 @@ bool ExpanderControl::key_override(const KeyEvent& e)
 
 void ExpanderControl::render_override(Renderer& renderer, const RenderContext& context) const
 {
-    const Theme& theme          = context.theme;
-    const bool   open           = content_live() && content_rect_.height > 0.0f;
-    const bool   up             = expand_direction_ == ExpandDirection::Up;
-    const float  radius         = theme.corner_radius;
-    const Color  header_text    = is_enabled() ? theme.colors().text : theme.colors().text_disabled;
+    const Theme& theme       = context.theme;
+    const bool   open        = content_live() && content_rect_.height > 0.0f;
+    const bool   up          = expand_direction_ == ExpandDirection::Up;
+    const float  radius      = theme.corner_radius;
+    const Color  card_text   = detail::controls(theme).card_surfaces ? theme.colors().text : theme.button_normal.text;
+    const Color  header_text = is_enabled() ? card_text : theme.colors().text_disabled;
     const Rect   chevron_button = Rect{header_rect_.right() - ChevronMargin.right - ChevronButtonSize,
                                        header_rect_.top() + (header_rect_.height - ChevronButtonSize) * 0.5f,
                                        ChevronButtonSize,
@@ -432,6 +434,13 @@ void ExpanderControl::render_override(Renderer& renderer, const RenderContext& c
                     header_text,
                     ExpanderChevronGlyphSize);
 
+    std::optional<Theme> card_theme; // the card's text color for what lies on it
+    if (card_text != theme.colors().text)
+    {
+        card_theme = theme.with_content_colors(card_text);
+    }
+    const RenderContext inside = card_theme ? context.with_theme(*card_theme) : context;
+
     TextStyle header_style  = theme.text_style;
     header_style.horizontal = TextAlign::Leading;
     const Rect header_text_rect{header_rect_.left() + ExpanderHeaderInset.left,
@@ -440,7 +449,7 @@ void ExpanderControl::render_override(Renderer& renderer, const RenderContext& c
                                 header_rect_.height};
     if (header_content_)
     {
-        header_content_->render(renderer, context);
+        header_content_->render(renderer, inside);
     }
     else
     {
@@ -451,7 +460,7 @@ void ExpanderControl::render_override(Renderer& renderer, const RenderContext& c
     {
         // Whatever overhangs the band is cut off, so it never paints over the header.
         renderer.push_clip(content_rect_);
-        content_->render(renderer, context);
+        content_->render(renderer, inside);
         renderer.pop_clip();
 
         if (!detail::controls(theme).card_surfaces)

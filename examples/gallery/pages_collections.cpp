@@ -3434,6 +3434,11 @@ ui::Color subtle_secondary(const ui::Theme& t) // the secondary subtle fill
     return has_fluent_palette(t) ? t.palette.subtle_fill_secondary : t.surfaces.menu;
 }
 
+ui::Color subtle_secondary_text(const ui::Theme& t) // the text on it
+{
+    return has_fluent_palette(t) ? t.colors().text : t.surfaces.menu_text;
+}
+
 // The Item cell: an avatar beside the name and the category.
 ui::Spec table_item_cell(const TableItem& i)
 {
@@ -3459,8 +3464,9 @@ ui::Spec table_status_cell(const TableItem& i)
                     .content =
                         {ui::Cell{
                              .content = shape(subtle_secondary, false, 0.0f, 0.0f, ui::Alignment::Stretch, ui::Alignment::Stretch, 4.0f)},
-                         ui::Cell{.content = ui::Text{.text   = table_status(i),
-                                                      .role   = ui::TextRole::Caption,
+                         ui::Cell{.content = ui::Text{.text       = table_status(i),
+                                                      .role       = ui::TextRole::Caption,
+                                                      .foreground = subtle_secondary_text,
                                                       .margin = ui::Symmetric{.horizontal = 8.0f, .vertical = 4.0f}}}}};
 }
 
