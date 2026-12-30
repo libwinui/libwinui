@@ -281,6 +281,31 @@ TEST_CASE("Arrow keys change selection directly while closed, clamped at the end
     REQUIRE(d.selected_index() == 2);
 }
 
+TEST_CASE("Home and End change the selection while closed and move the highlight while open", "[combo_box][command]")
+{
+    const auto       owned = make_read_only();
+    ComboBoxControl& d     = *owned;
+    ui::testing::set_focused(d, true);
+
+    d.handle_key({Key::End, KeyAction::Down});
+    CHECK(d.selected_index() == 2);
+    d.handle_key({Key::Home, KeyAction::Down});
+    CHECK(d.selected_index() == 0);
+
+    d.handle_key({Key::F4, KeyAction::Down});
+    REQUIRE(d.expanded());
+    d.handle_key({Key::End, KeyAction::Down});
+    CHECK(d.selected_index() == 0); // only highlighted so far
+    d.handle_key({Key::Enter, KeyAction::Down});
+    CHECK_FALSE(d.expanded());
+    CHECK(d.selected_index() == 2);
+
+    d.handle_key({Key::F4, KeyAction::Down});
+    d.handle_key({Key::Home, KeyAction::Down});
+    d.handle_key({Key::Enter, KeyAction::Down});
+    CHECK(d.selected_index() == 0);
+}
+
 TEST_CASE("Losing focus closes a read-only box's open list", "[combo_box][state]")
 {
     const auto       owned = make_read_only();
