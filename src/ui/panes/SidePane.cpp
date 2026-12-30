@@ -310,7 +310,7 @@ void SidePaneControl::render_override(Renderer& renderer, const RenderContext& c
             const Color background = pane_background_.resolve(theme).value_or(
                 theme.surfaces.split_view_pane.value_or(theme.surfaces.menu));
             renderer.push_clip(visible);
-            renderer.fill_rounded_rect(pane_->bounds(), 0.0f, background);
+            renderer.fill_rounded_rect(visible, 0.0f, background);
             pane_->render(renderer, context);
             renderer.pop_clip();
         }
@@ -335,13 +335,15 @@ bool SidePaneControl::pointer_override(const PointerEvent& e)
     return e.action == PointerAction::Down || e.action == PointerAction::Up;
 }
 
-void SidePaneControl::hit_test_children(Point /*p*/, std::vector<Element*>& out) const
+void SidePaneControl::hit_test_children(Point p, std::vector<Element*>& out) const
 {
-    if (pane_ && pane_live())
+    // Not by the pane's bounds: they leave out its margin, and a closed compact pane keeps its full
+    // width while only the strip shows.
+    if (pane_live() && visible_pane_bounds().contains(p))
     {
         out.push_back(pane_.get());
     }
-    if (content_)
+    else if (content_)
     {
         out.push_back(content_.get());
     }
@@ -349,13 +351,8 @@ void SidePaneControl::hit_test_children(Point /*p*/, std::vector<Element*>& out)
 
 bool SidePaneControl::covers_children_at(Point p) const
 {
-    const bool in_pane = pane_live() && visible_pane_bounds().contains(p);
-    if (in_pane)
-    {
-        return false;
-    }
-    // The light-dismiss layer over the content, and a pane sliding in past what is shown of it.
-    return can_light_dismiss() || (pane_ && pane_live() && pane_->bounds().contains(p));
+    // The light-dismiss layer over the content.
+    return can_light_dismiss() && !(pane_live() && visible_pane_bounds().contains(p));
 }
 
 bool SidePaneControl::key_override(const KeyEvent& e)

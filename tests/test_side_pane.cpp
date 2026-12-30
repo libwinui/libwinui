@@ -20,6 +20,7 @@
 #include <variant>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 using namespace std::chrono_literals;
@@ -197,6 +198,61 @@ TEST_CASE("An inline pane is not light-dismissable", "[split-view][input]")
     CHECK(w.content_clicks == 1);
 }
 
+TEST_CASE("A click on the margin inside an open pane does not reach the content below", "[split-view][input]")
+{
+    int                  pane_clicks    = 0;
+    int                  content_clicks = 0;
+    Control<SidePane>    split;
+    HeadlessTextMeasurer measurer;
+    Window               window;
+    window.set_content(
+        SidePane{.is_pane_open     = true,
+                 .open_pane_length = 200.0f,
+                 .control          = split,
+                 .pane             = Button{.text = "Pane", .margin = 16, .on_click = [&] { ++pane_clicks; }},
+                 .content          = Button{.text                 = "Content",
+                                            .horizontal_alignment = Alignment::Stretch,
+                                            .vertical_alignment   = Alignment::Stretch,
+                                            .on_click             = [&] { ++content_clicks; }}});
+    window.layout({600.0f, 300.0f}, measurer);
+
+    click(window, {5.0f, 5.0f});
+    CHECK(content_clicks == 0);
+    CHECK(split->is_pane_open());
+    click(window, split->pane()->bounds().center());
+    CHECK(pane_clicks == 1);
+}
+
+TEST_CASE("The content beside a closed compact pane takes the pointer", "[split-view][input]")
+{
+    const SidePanePlacement placement      = GENERATE(SidePanePlacement::Left, SidePanePlacement::Right);
+    int                     pane_clicks    = 0;
+    int                     content_clicks = 0;
+    HeadlessTextMeasurer    measurer;
+    Window                  window;
+    window.set_content(
+        SidePane{.display_mode     = SidePaneDisplayMode::CompactOverlay,
+                 .pane_placement   = placement,
+                 .open_pane_length = 320.0f,
+                 .pane             = Button{.text                 = "Pane",
+                                            .horizontal_alignment = Alignment::Stretch,
+                                            .vertical_alignment   = Alignment::Stretch,
+                                            .on_click             = [&] { ++pane_clicks; }},
+                 .content          = Button{.text                 = "Content",
+                                            .horizontal_alignment = Alignment::Stretch,
+                                            .vertical_alignment   = Alignment::Stretch,
+                                            .on_click             = [&] { ++content_clicks; }}});
+    window.layout({600.0f, 300.0f}, measurer);
+    const auto from_edge = [&](float x) { return Point{placement == SidePanePlacement::Left ? x : 600.0f - x, 150.0f}; };
+
+    click(window, from_edge(100.0f)); // inside the open length, beside the 48 DIP strip
+    CHECK(content_clicks == 1);
+    CHECK(pane_clicks == 0);
+    click(window, from_edge(20.0f));
+    CHECK(content_clicks == 1);
+    CHECK(pane_clicks == 1);
+}
+
 TEST_CASE("Opening an overlay pane takes focus into it, Tab stays there, closing gives it back", "[split-view][focus]")
 {
     SplitWindow w;
@@ -274,4 +330,29 @@ TEST_CASE("The pane draws the theme's pane color, or its own, clipped to what sh
     CHECK(theme.surfaces.split_view_pane == std::optional<Color>{Color::from_argb(0xFFF2F2F2)});
     CHECK(Theme::fluent(Palette::fluent_dark()).surfaces.split_view_pane ==
           std::optional<Color>{Color::from_argb(0xFF171717)});
+}
+
+TEST_CASE("The pane's color reaches the pane's edges around the margin of what is in it", "[split-view][render]")
+{
+    const Color          red = Color::from_rgba(255, 0, 0);
+    HeadlessTextMeasurer measurer;
+    Window               window;
+    window.set_content(SidePane{.is_pane_open     = true,
+                                .open_pane_length = 200.0f,
+                                .pane_background  = red,
+                                .pane             = Button{.text = "Pane", .margin = 16},
+                                .content          = Button{.text = "Content"}});
+    window.layout({600.0f, 300.0f}, measurer);
+    TestRenderer renderer;
+    window.render(renderer);
+    std::optional<ui::Rect> filled;
+    for (const RenderCommand& command : renderer.commands)
+    {
+        if (const auto* const fill = std::get_if<FillRoundedRect>(&command); fill != nullptr && fill->color == red)
+        {
+            filled = fill->bounds;
+        }
+    }
+    REQUIRE(filled);
+    CHECK(*filled == ui::Rect{0.0f, 0.0f, 200.0f, 300.0f});
 }

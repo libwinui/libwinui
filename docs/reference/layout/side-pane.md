@@ -452,7 +452,7 @@ A release on the light-dismiss layer closes the pane.
 void hit_test_children(Point p, std::vector<Element*>& out) const override
 ```
 
-The pane over the content.
+The pane where it shows, the content everywhere else.
 
 ### covers_children_at
 
@@ -460,7 +460,7 @@ The pane over the content.
 bool covers_children_at(Point p) const override
 ```
 
-The light-dismiss layer, and the part of a sliding pane that is not shown yet.
+The light-dismiss layer over the content.
 
 ### take_focus_request
 
