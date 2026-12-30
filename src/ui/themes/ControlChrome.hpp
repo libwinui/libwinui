@@ -1579,6 +1579,23 @@ struct ControlChromeAccess
     return chrome ? *chrome : default_control_chrome();
 }
 
+// The colors of a small mark drawn straight on the page, like a rating star or a badge. That is
+// the accent, but an era without one gives its accent button the plain button's face, which hides
+// a mark on the page. Those eras use the selection color.
+struct MarkColors
+{
+    Color fill;
+    Color text; // on the fill
+};
+
+[[nodiscard]] inline MarkColors mark_colors(const Theme& theme)
+{
+    const ThemeColors& c = theme.colors();
+    return theme.accent_button_normal.background == theme.button_normal.background
+               ? MarkColors{c.selection, c.selection_text}
+               : MarkColors{c.accent, c.text_on_accent};
+}
+
 // The theme's control chrome, for writing: copies it first when another theme shares it, so an
 // edit never shows through in a copy. Take a fresh reference after copying `theme`, since the old
 // one may still point at the shared record.

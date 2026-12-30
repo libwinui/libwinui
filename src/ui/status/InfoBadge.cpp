@@ -2,6 +2,7 @@
 #include "winui/ui/status/InfoBadge.hpp"
 
 #include "../../render/ControlGlyphs.hpp"
+#include "../themes/ControlChrome.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/DirtyFlags.hpp"
 #include "winui/core/Geometry.hpp"
@@ -60,14 +61,13 @@ Color badge_background(const Theme& theme, InfoBadgeSeverity severity)
         case InfoBadgeSeverity::Default:
             break;
     }
-    return theme.colors().accent; // the default background is the accent fill
+    return detail::mark_colors(theme).fill;
 }
 
 Color badge_foreground(const Theme& theme, InfoBadgeSeverity severity)
 {
-    // The default foreground is the text on accent. The severity set carries
-    // each era's color for a mark drawn on one of its fills.
-    return severity == InfoBadgeSeverity::Default ? theme.colors().text_on_accent : theme.severity.text_on_fill;
+    // The severity set carries each era's color for a mark drawn on one of its fills.
+    return severity == InfoBadgeSeverity::Default ? detail::mark_colors(theme).text : theme.severity.text_on_fill;
 }
 } // namespace
 

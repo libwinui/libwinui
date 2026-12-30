@@ -34,7 +34,7 @@ namespace ui
 /// The severity a badge takes its background color from.
 LIBWINUI_EXPORT enum class InfoBadgeSeverity
 {
-    Default,       ///< the accent fill
+    Default,       ///< the accent, or the selection color in a theme without an accent
     Attention,     ///< the attention fill
     Informational, ///< the solid neutral fill
     Success,       ///< the success fill
