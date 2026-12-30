@@ -376,8 +376,8 @@ bool path_to_innermost(Element* e, Point p, std::vector<std::pair<const Element*
 
 // Defined before the constructor, which destroys timers_ and commands_ if it throws.
 // One after() or every(). The anchor is a source with one observer, the Subscription handed to the
-// app: when that goes the anchor has none left and the timer is dropped at the next tick, and when
-// the Window goes first the anchor's destructor leaves the Subscription dead.
+// app: when that goes the anchor has none left and the end of a tick drops the timer, and when the
+// Window goes first the anchor's destructor leaves the Subscription dead.
 struct Window::Timer
 {
     class Anchor final : public PropertyBase
@@ -606,6 +606,15 @@ void Window::run_timers()
     // pointer: a handler may add timers, which moves the vector but not the timers.
     const std::size_t count  = timers_.size();
     const bool        nested = std::exchange(running_timers_, true);
+    const struct Restore
+    {
+        bool& flag;
+        bool  outer;
+        ~Restore()
+        {
+            flag = outer;
+        }
+    } restore{running_timers_, nested}; // also when a handler throws
     for (std::size_t i = 0; i < count; ++i)
     {
         Timer* timer = timers_[i].get();
@@ -628,8 +637,7 @@ void Window::run_timers()
         // Erased only after the loop, so the handler may cancel its own timer.
         timer->fn();
     }
-    running_timers_ = nested;
-    if (!nested) // else the timer whose handler shows a dialog is still running
+    if (!nested) // else the timer whose handler ticks the window is still running
     {
         std::erase_if(timers_, [](const std::unique_ptr<Timer>& timer) { return timer->finished(); });
     }

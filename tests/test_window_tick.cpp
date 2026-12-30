@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -201,13 +202,27 @@ TEST_CASE("a timer whose handler ticks the window outlives that tick", "[window]
                                // The nested tick may destroy this handler, so nothing after it reads a capture.
                                bool&                    result = alive;
                                const std::weak_ptr<int> mine   = watch;
-                               ui.window().tick(50ms); // what the loop of a dialog does
+                               ui.window().tick(50ms);
                                result = !mine.expired();
                            });
     ui.window().post_after(20ms, [&] { ++later; });
     ui.window().tick(15ms);
     CHECK(alive);
     CHECK(later == 1);
+    CHECK(watch.expired());
+}
+
+TEST_CASE("Finished timers are dropped after a handler threw", "[window][tick][timer]")
+{
+    HeadlessUI ui = create_headless();
+    ui.window().set_content(ui.text("Idle"));
+    ui.window().post_after(10ms, [] { throw std::runtime_error{"handler"}; });
+    CHECK_THROWS_AS(ui.window().tick(15ms), std::runtime_error);
+
+    auto                     owned = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = owned;
+    ui.window().post_after(10ms, [owned = std::move(owned)] {});
+    ui.window().tick(15ms);
     CHECK(watch.expired());
 }
 
