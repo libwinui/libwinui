@@ -2,6 +2,7 @@
 #include "winui/ui/text/RichEditBox.hpp"
 
 #include "../../platform/Backend.hpp"
+#include "../TextSize.hpp"
 #include "Rtf.hpp"
 #include "TextControlChrome.hpp"
 #include "winui/core/Color.hpp"
@@ -1077,8 +1078,7 @@ TextStyle RichEditBoxControl::base_style(const Theme& theme) const
     }
     if (font_size_)
     {
-        s.font_size   = *font_size_;
-        s.line_height = 0.0f; // the theme's is for its own size
+        detail::set_font_size(s, *font_size_);
     }
     s.horizontal = TextAlign::Leading;
     return s;
@@ -1098,8 +1098,7 @@ std::vector<TextLayoutParagraph> RichEditBoxControl::layout_content() const
         }
         if (f.font_size)
         {
-            style.font_size   = *f.font_size;
-            style.line_height = 0.0f;
+            detail::set_font_size(style, *f.font_size);
         }
         if (f.bold)
         {

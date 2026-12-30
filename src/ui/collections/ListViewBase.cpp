@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "winui/ui/collections/ListViewBase.hpp"
 
+#include "../TextSize.hpp"
 #include "../menus/ContextMenuPopup.hpp"
 #include "../themes/ControlChrome.hpp"
 #include "ItemChrome.hpp"
@@ -698,7 +699,7 @@ private:
     static TextStyle style(const Theme& theme)
     {
         TextStyle s = leading_text(theme);
-        s.font_size = ListViewBaseHeaderFontSize;
+        detail::set_font_size(s, ListViewBaseHeaderFontSize);
         return s;
     }
     std::string text_;

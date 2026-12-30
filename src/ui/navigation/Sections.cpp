@@ -2,6 +2,7 @@
 #include "winui/ui/navigation/Sections.hpp"
 
 #include "../../render/Compositor.hpp"
+#include "../TextSize.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/DirtyFlags.hpp"
 #include "winui/core/Geometry.hpp"
@@ -177,8 +178,8 @@ void SectionsControl::focus_changed(bool /*focused*/)
 
 TextStyle SectionsControl::header_style(const Theme& theme)
 {
-    TextStyle style  = theme.text_style;
-    style.font_size  = SectionsHeaderFontSize;
+    TextStyle style = theme.text_style;
+    detail::set_font_size(style, SectionsHeaderFontSize);
     style.weight     = FontWeight::SemiLight;
     style.horizontal = TextAlign::Leading;
     return style;
@@ -195,9 +196,9 @@ Size SectionsControl::measure_override(Size available, const MeasureContext& con
         headers += w + 2.0f * SectionsHeaderPadding;
     }
     TextStyle title = context.theme.text_style;
-    title.font_size = SectionsTitleFontSize;
-    title.weight    = FontWeight::Bold;
-    title_height_   = title_.empty() ? 0.0f : context.measurer.measure(title_, title).height;
+    detail::set_font_size(title, SectionsTitleFontSize);
+    title.weight  = FontWeight::Bold;
+    title_height_ = title_.empty() ? 0.0f : context.measurer.measure(title_, title).height;
 
     left_desired_  = left_header_ ? left_header_->measure(Size{Unbounded, HeaderHeight}, context) : Size{};
     right_desired_ = right_header_ ? right_header_->measure(Size{Unbounded, HeaderHeight}, context) : Size{};
@@ -367,8 +368,8 @@ void SectionsControl::render_override(Renderer& renderer, const RenderContext& c
     const Color  text  = theme.colors().text;
     if (!title_.empty())
     {
-        TextStyle style  = theme.text_style;
-        style.font_size  = SectionsTitleFontSize;
+        TextStyle style = theme.text_style;
+        detail::set_font_size(style, SectionsTitleFontSize);
         style.weight     = FontWeight::Bold;
         style.horizontal = TextAlign::Leading;
         renderer.draw_text(title_, title_rect_, is_enabled() ? text : theme.colors().text_disabled, style);

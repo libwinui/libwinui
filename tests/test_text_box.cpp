@@ -798,6 +798,9 @@ TEST_CASE("A TextBox with its own font size drops the theme's line height", "[te
     theme.text_style.line_height = 13.0f;
     HeadlessTextMeasurer measurer;
     TextBoxControl       tb{"large"};
+    const float          plain = tb.measure({300.0f, Unbounded}, measurer, theme).height;
+    tb.set_font_size(theme.text_style.font_size);
+    CHECK(tb.measure({300.0f, Unbounded}, measurer, theme).height == plain); // the theme's own size
     tb.set_font_size(24.0f);
     const Size size = tb.measure({300.0f, Unbounded}, measurer, theme);
     CHECK(size.height > 24.0f * HeadlessTextMeasurer::LineRatio);
