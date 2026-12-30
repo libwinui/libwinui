@@ -293,9 +293,9 @@ protected:
     void tick_override(Duration delta) override;
     /// A release on the light-dismiss layer closes the pane.
     bool pointer_override(const PointerEvent& e) override;
-    /// The pane over the content.
+    /// The pane where it shows, the content everywhere else.
     void hit_test_children(Point p, std::vector<Element*>& out) const override;
-    /// The light-dismiss layer, and the part of a sliding pane that is not shown yet.
+    /// The light-dismiss layer over the content.
     [[nodiscard]] bool covers_children_at(Point p) const override;
     /// Enter as a light-dismissable pane opens, Restore as it closes. The Window moves focus.
     [[nodiscard]] FocusRequest take_focus_request() override;
