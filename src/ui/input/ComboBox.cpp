@@ -720,6 +720,24 @@ void ComboBoxControl::key_read_only(const KeyEvent& e)
             }
             break;
 
+        case Key::Home:
+        case Key::End:
+            if (e.action == KeyAction::Down)
+            {
+                search_.clear();
+                const std::size_t target = e.key == Key::Home ? 0 : items_.size() - 1;
+                if (expanded_)
+                {
+                    active_item_ = target;
+                    mark_dirty(DirtyFlags::Visual);
+                }
+                else
+                {
+                    select(target);
+                }
+            }
+            break;
+
         default:
             break;
     }

@@ -57,18 +57,18 @@ LIBWINUI_EXPORT struct ComboBoxTextSubmittedArgs
 /// By default the box is read-only and the value is always one of the items (or nothing, showing
 /// the placeholder). A click, Space, F4 or Alt+Down opens the list. While open, hovering or
 /// Up/Down moves the highlight, and a click or Enter picks it and closes the list; Escape or a
-/// click outside closes it unchanged. While closed, Up/Down change the selection directly. Typing
-/// jumps to the next item starting with the typed letters; letters typed within a second of each
-/// other add to the search.
+/// click outside closes it unchanged. While closed, Up/Down change the selection directly. Home
+/// and End go to the first and last item. Typing jumps to the next item starting with the typed
+/// letters; letters typed within a second of each other add to the search.
 ///
-/// set_editable(true) turns the box into a text field the user can type any value into. Typing at
-/// the end of the text completes it to the first item it starts, with the completed part selected
-/// so the next letter replaces it. Enter or losing focus commits the text: text equal to an item
-/// picks it, other non-blank changed text raises on_text_submitted(). Escape reverts to the last
-/// committed text. Only F4 or Alt+Down open the list (Space is an ordinary character), and the
-/// list always shows every item (AutoSuggestBox filters as you type). The control stays
-/// one tab stop; typing and caret movement go to an internal TextBox, which draws its own caret
-/// and selection.
+/// set_editable(true) turns the box into a text field the user can type any value into. Typing
+/// at the end of the text completes it to the first item it starts, with the completed part
+/// selected so the next letter replaces it. Enter or losing focus commits the text: text equal
+/// to an item picks it, other non-blank changed text raises on_text_submitted(). Escape reverts
+/// to the last committed text. Only F4 or Alt+Down open the list (Space is an ordinary
+/// character), Home and End move the caret, and the list always shows every item
+/// (AutoSuggestBox filters as you type). The control stays one tab stop; typing and caret
+/// movement go to an internal TextBox, which draws its own caret and selection.
 ///
 /// Example:
 /// @code

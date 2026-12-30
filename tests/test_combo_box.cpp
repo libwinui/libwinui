@@ -367,6 +367,20 @@ TEST_CASE("Typing while the popup is open keeps editing the text box", "[combo_b
     REQUIRE(c->text() == "X");
 }
 
+TEST_CASE("Home moves the caret of an editable box, also while the list is open", "[combo_box][command]")
+{
+    auto c = make_combo_box();
+    ui::testing::set_focused(*c, true);
+    c->handle_text("X");
+    c->handle_key({Key::F4, KeyAction::Down});
+
+    c->handle_key({Key::Home, KeyAction::Down});
+    c->handle_text("Y");
+
+    CHECK(c->expanded());
+    CHECK(c->text() == "YX");
+}
+
 TEST_CASE("Losing focus closes an open popup", "[combo_box][state]")
 {
     auto c = make_combo_box();
