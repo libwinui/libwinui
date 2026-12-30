@@ -3,6 +3,7 @@
 
 #include "../../render/ControlGlyphs.hpp"
 #include "../LocalText.hpp"
+#include "../TextSize.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/DirtyFlags.hpp"
 #include "winui/core/Geometry.hpp"
@@ -62,9 +63,9 @@ TextStyle title_style(const Theme& theme)
     TextStyle style  = theme.text_style;
     style.horizontal = TextAlign::Leading;
     style.vertical   = TextAlign::Leading;
-    style.font_size  = BarTitleFontSize;
-    style.weight     = FontWeight::SemiBold;
-    style.wrapping   = TextWrapping::WrapWholeWords;
+    detail::set_font_size(style, BarTitleFontSize);
+    style.weight   = FontWeight::SemiBold;
+    style.wrapping = TextWrapping::WrapWholeWords;
     return style;
 }
 
@@ -73,8 +74,8 @@ TextStyle message_style(const Theme& theme)
     TextStyle style  = theme.text_style;
     style.horizontal = TextAlign::Leading;
     style.vertical   = TextAlign::Leading;
-    style.font_size  = MessageFontSize;
-    style.wrapping   = TextWrapping::WrapWholeWords;
+    detail::set_font_size(style, MessageFontSize);
+    style.wrapping = TextWrapping::WrapWholeWords;
     return style;
 }
 

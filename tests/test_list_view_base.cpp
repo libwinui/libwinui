@@ -1053,3 +1053,28 @@ TEST_CASE("A grouped TileView puts each header on a line of its own", "[list-vie
     CHECK(b1->bounds().y > header_b->bounds().y);
     CHECK(b1->bounds().x == a1->bounds().x);
 }
+
+TEST_CASE("A group header is not cut to the theme's line height", "[list-view-base][groups]")
+{
+    Theme theme                  = Theme::light();
+    theme.text_style.line_height = 13.0f;
+    HeadlessTextMeasurer measurer;
+    ListViewControl      list;
+    list.set_items(names(2));
+    list.set_group_keys({"Group", "Group"});
+    (void)list.measure({300.0f, 400.0f}, measurer, theme);
+    list.arrange({0.0f, 0.0f, 300.0f, 400.0f});
+    TestRenderer renderer;
+    list.render(renderer, theme);
+    int found = 0;
+    for (const RenderCommand& command : renderer.commands)
+    {
+        if (const auto* run = std::get_if<DrawTextRun>(&command); run != nullptr && run->text == "Group")
+        {
+            ++found;
+            CHECK(run->style.line_height == 0.0f);
+            CHECK(run->bounds.height >= run->style.font_size * HeadlessTextMeasurer::LineRatio);
+        }
+    }
+    CHECK(found == 1);
+}

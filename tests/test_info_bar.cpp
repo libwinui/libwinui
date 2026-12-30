@@ -663,3 +663,28 @@ TEST_CASE("The close button is a visible 38px square 5 in from the corner, its g
     bar.handle_pointer(up(corner));
     CHECK_FALSE(bar.is_open());
 }
+
+TEST_CASE("The title and message are not cut to the theme's line height", "[info-bar][layout]")
+{
+    Theme theme                  = Theme::light();
+    theme.text_style.line_height = 13.0f;
+    theme.text_style.font_size   = 11.0f;
+    HeadlessTextMeasurer measurer;
+    InfoBarControl       bar{"Saved", "Done", InfoBarSeverity::Success, true};
+    (void)bar.measure({400.0f, 200.0f}, measurer, theme);
+    bar.arrange({0.0f, 0.0f, 400.0f, 48.0f});
+    TestRenderer renderer;
+    bar.render(renderer, theme);
+    int found = 0;
+    for (const RenderCommand& command : renderer.commands)
+    {
+        if (const auto* run = std::get_if<DrawTextRun>(&command);
+            run != nullptr && (run->text == "Saved" || run->text == "Done"))
+        {
+            ++found;
+            CHECK(run->style.line_height == 0.0f);
+            CHECK(run->bounds.height >= run->style.font_size * HeadlessTextMeasurer::LineRatio);
+        }
+    }
+    CHECK(found == 2);
+}

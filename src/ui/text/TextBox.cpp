@@ -2,6 +2,7 @@
 #include "winui/ui/text/TextBox.hpp"
 
 #include "../../platform/Backend.hpp"
+#include "../TextSize.hpp"
 #include "TextControlChrome.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/DirtyFlags.hpp"
@@ -130,8 +131,7 @@ TextStyle TextBoxControl::text_style(const Theme& theme) const
     }
     if (font_size_)
     {
-        s.font_size   = *font_size_;
-        s.line_height = 0.0f; // the theme's is for its own size
+        detail::set_font_size(s, *font_size_);
     }
     if (font_weight_)
     {

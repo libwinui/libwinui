@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "winui/ui/text/Inlines.hpp"
 
+#include "../TextSize.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/Geometry.hpp"
 #include "winui/core/Input.hpp"
@@ -54,8 +55,7 @@ std::vector<TextLayoutParagraph> to_layout_paragraphs(const std::vector<Paragrap
             }
             if (in.font_size)
             {
-                run.style.font_size   = *in.font_size;
-                run.style.line_height = 0.0f; // the ramp's line height is for the ramp's size
+                detail::set_font_size(run.style, *in.font_size);
             }
             if (in.weight)
             {
