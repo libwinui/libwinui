@@ -80,6 +80,7 @@ void apply_body_type_ramp(Theme& theme)
     theme.high_contrast             = true;
     // The check mark still animates under a contrast theme.
     controls.check_mark_draws_in = true;
+    controls.slider_color_track  = detail::ControlChrome::SliderColorTrack{};
     // The corner radii stay under a contrast theme; only the colors come from the OS.
     detail::edit_colors(theme).background  = hc.window_background;
     detail::edit_colors(theme).text        = hc.window_text;
@@ -352,6 +353,7 @@ void apply_body_type_ramp(Theme& theme)
     controls.toggle_knob.pressed                           = Size{10.0f, 10.0f};
     controls.radio_dot.rest = controls.radio_dot.hover = controls.radio_dot.pressed = 8.0f;
     controls.slider_track_thickness                                                 = 2.0f;
+    controls.slider_color_track.reset();
     controls.slider_thumb.outer = controls.slider_thumb.rest = controls.slider_thumb.hover = controls.slider_thumb.pressed = 20.0f;
 
     // ---- The modal scrim washes the page *out* in Light --------------------------------------
@@ -2028,6 +2030,7 @@ void finish_classic_high_contrast(Theme& theme, const HighContrastPalette& hc)
     controls.toggle_knob                   = detail::controls(era).toggle_knob;
     controls.radio_dot                     = detail::controls(era).radio_dot;
     controls.slider_track_thickness        = detail::controls(era).slider_track_thickness;
+    controls.slider_color_track            = detail::controls(era).slider_color_track;
     controls.slider_thumb                  = detail::controls(era).slider_thumb;
     controls.check_box_indeterminate.glyph = detail::controls(era).check_box_indeterminate.glyph;
     // One by one, since copying `type` whole would bring the era's role colors along.

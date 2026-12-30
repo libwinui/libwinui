@@ -223,8 +223,8 @@ public:
     /// Draws the whole track with `gradient`, in place of the neutral track and the accent fill
     /// up to the thumb. `checkerboard` draws a 50% checkerboard (Pattern::Checkerboard50) behind
     /// the gradient first, so a channel whose stops carry partial alpha looks translucent.
-    /// std::nullopt restores the default track. A theme whose groove is too thin to show the
-    /// colors draws a thicker one.
+    /// std::nullopt restores the default track. Every theme draws it thick enough to show the
+    /// colors. In the Windows 11 theme it is a 12 px bar, with a thumb the accent does not tint.
     inline void set_track_gradient(std::optional<LinearGradientBrush> gradient, bool checkerboard = false)
     {
         track_gradient_              = std::move(gradient);

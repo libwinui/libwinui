@@ -50,8 +50,8 @@ constexpr float TickGap      = 4.0f;
 constexpr float MinTickGap   = 20.0f;
 constexpr int   MaxTickMarks = 512; // the same cap render_classic() puts on a runaway frequency
 
-// A gradient track (a color channel) shows at least this much color across, whatever the theme's
-// own groove measures.
+// A gradient track (a color channel) shows at least this much color across, in a theme without a
+// `slider_color_track` of its own.
 constexpr float MinGradientThickness = 4.0f;
 
 // Duplicates Button.cpp's select_visual(). Only Button and Slider need it, so it stays out of Theme.
@@ -284,8 +284,13 @@ Point SliderControl::thumb_center() const
 
 Rect SliderControl::track_bounds(const Theme& theme) const
 {
-    const float own       = detail::controls(theme).slider_track_thickness;
-    const float thickness = track_gradient_ ? std::max(own, MinGradientThickness) : own;
+    const detail::ControlChrome& chrome    = detail::controls(theme);
+    float                        thickness = chrome.slider_track_thickness;
+    if (track_gradient_)
+    {
+        thickness = chrome.slider_color_track ? chrome.slider_color_track->thickness
+                                              : std::max(thickness, MinGradientThickness);
+    }
     if (horizontal())
     {
         return Rect{bounds().left(), bounds().top() + (bounds().height - thickness) * 0.5f, bounds().width, thickness};
@@ -308,6 +313,10 @@ Rect SliderControl::filled_bounds(const Rect& track, Point thumb_c) const
 
 float SliderControl::thumb_diameter(const Theme& theme, ButtonState state) const
 {
+    if (track_gradient_ && detail::controls(theme).slider_color_track)
+    {
+        return detail::controls(theme).slider_color_track->thumb;
+    }
     switch (state)
     {
         case ButtonState::Hover:
@@ -497,7 +506,9 @@ void SliderControl::render_track_gradient(Renderer& renderer, const Rect& track,
 {
     if (track_gradient_checkerboard_)
     {
+        renderer.push_clip_rounded_rect(track, radius);
         renderer.fill_rect_pattern(track, Pattern::Checkerboard50, colors::White, Color::from_rgba(205, 205, 205));
+        renderer.pop_clip();
     }
     renderer.fill_rounded_rect_gradient(track, radius, *track_gradient_);
 }
@@ -991,7 +1002,12 @@ void SliderControl::render_override(Renderer& renderer, const RenderContext& con
     // inner disc to the outer one's size, so this fill is the whole visible thumb.
     const float inner_d = thumb_diameter(theme, state);
     const float inner_r = inner_tween_.current(Rect{0.0f, 0.0f, inner_d, inner_d}).width * 0.5f;
-    renderer.fill_ellipse(thumb_c, inner_r, inner_r, thumb_fill(theme, state, is_enabled()));
+    Color       inner   = thumb_fill(theme, state, is_enabled());
+    if (track_gradient_ && detail::controls(theme).slider_color_track)
+    {
+        inner = is_enabled() ? theme.colors().text : theme.colors().text_disabled;
+    }
+    renderer.fill_ellipse(thumb_c, inner_r, inner_r, inner);
 }
 
 Rect SliderControl::focus_ring_rect(const Theme& theme) const
