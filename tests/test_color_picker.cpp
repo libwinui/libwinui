@@ -223,6 +223,7 @@ TEST_CASE("Every theme shows the channel colors on the sliders", "[color_picker]
         TestRenderer r;
         picker.render(r, theme);
 
+        const float thickness = variant == Fluent2 ? 12.0f : variant == Metro ? 11.0f : 4.0f;
         // The hue channel runs through the six pure hues and back to red.
         std::size_t hue_tracks = 0;
         for (const RenderCommand& command : r.commands)
@@ -231,11 +232,37 @@ TEST_CASE("Every theme shows the channel colors on the sliders", "[color_picker]
             if (g && g->brush.stops.size() == 7 && approx_color(g->brush.stops[2].color, Color::from_rgba(0, 255, 0), 0.01f))
             {
                 ++hue_tracks;
-                CHECK(g->bounds.height >= 4.0f);
+                CHECK(g->bounds.height == thickness);
             }
         }
         CHECK(hue_tracks == 1);
         CHECK(r.count_of<FillRectPattern>() >= 1); // the alpha channel's checkerboard
+    }
+}
+
+TEST_CASE("The accent never tints the thumb of a color bar", "[color_picker][render][theme]")
+{
+    for (const ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast})
+    {
+        CAPTURE(static_cast<int>(mode));
+        const Theme theme = resolve_theme(ThemeRequest{.mode = mode, .variant = ThemeVariant::Fluent2}, OsThemeSnapshot{});
+        HeadlessTextMeasurer measurer;
+        for (const bool enabled : {true, false})
+        {
+            SliderControl slider{Orientation::Horizontal, 0.0f, 100.0f, 50.0f};
+            slider.set_track_gradient(LinearGradientBrush{.stops = {{0.0f, colors::Black}, {1.0f, colors::White}}}, true);
+            slider.set_enabled(enabled);
+            const Size size = slider.measure({200.0f, Unbounded}, measurer, theme);
+            slider.arrange({0.0f, 0.0f, 200.0f, size.height});
+            TestRenderer r;
+            slider.render(r, theme);
+
+            const auto* thumb = std::get_if<FillEllipse>(&r.commands.back());
+            REQUIRE(thumb);
+            CHECK(thumb->radius_x == 5.0f);
+            CHECK(thumb->color == (enabled ? theme.colors().text : theme.colors().text_disabled));
+            CHECK(r.count_of<PushClipRoundedRect>() == 1); // the checkerboard follows the bar's round ends
+        }
     }
 }
 

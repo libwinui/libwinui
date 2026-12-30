@@ -93,6 +93,7 @@ Theme fluent_theme(const Palette& palette, const FluentAccentStates& states)
     theme.palette                   = palette;
     theme.dark                      = palette.dark;
     controls.check_mark_draws_in    = true;
+    controls.slider_color_track     = detail::ControlChrome::SliderColorTrack{};
 
     detail::edit_colors(theme).background = palette.solid_background_base;
     detail::edit_colors(theme).text       = palette.text_fill_primary;

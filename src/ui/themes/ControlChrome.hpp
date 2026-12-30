@@ -1015,6 +1015,17 @@ struct ControlChrome
     // `colors.background` instead, which every resolver (fluent/classic/metro/HC) already sets
     // correctly, rather than adding new per-resolver derivation for just this control.
     float slider_track_thickness = 4.0f;
+    // A track with a gradient (a color channel) as a bar of its own thickness. The thumb's inner
+    // disc is neutral and keeps one size, so the accent never tints the color being picked. Unset,
+    // the theme's own track and thumb stay, at least thick enough to show the colors.
+    struct SliderColorTrack
+    {
+        float thickness = 12.0f;
+        float thumb     = 10.0f; // inner disc diameter
+
+        friend bool operator==(const SliderColorTrack&, const SliderColorTrack&) = default;
+    };
+    std::optional<SliderColorTrack> slider_color_track{};
     // The outer disc is 18 wide plus a 2 px overhang on each side (22 total, fixed, doesn't
     // animate). The inner circle has an explicit target diameter per state rather than a single
     // fixed base and ratio: rest 12 (scaling from 14), hover 14 (from 12), pressed 10 (from 14)
