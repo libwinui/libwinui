@@ -368,6 +368,8 @@ void PersonPictureControl::render_override(Renderer& renderer, const RenderConte
     const Color fill_color   = detail::controls(theme).person_picture_dedicated_fill
                                    ? theme.palette.control_alt_fill_quaternary
                                    : theme.colors().control_fill;
+    const Color text_color   = detail::controls(theme).person_picture_dedicated_fill ? theme.colors().text
+                                                                                     : theme.button_normal.text;
     const Color stroke_color = detail::controls(theme).person_picture_dedicated_fill ? theme.palette.card_stroke_default
                                                                                      : theme.colors().control_stroke;
     renderer.fill_ellipse(center, radius, radius, fill_color);
@@ -379,7 +381,7 @@ void PersonPictureControl::render_override(Renderer& renderer, const RenderConte
 
     if (is_group_)
     {
-        draw_icon(renderer, glyphs::People, bounds(), theme.colors().text, font_size, theme.icon_font_family);
+        draw_icon(renderer, glyphs::People, bounds(), text_color, font_size, theme.icon_font_family);
     }
     else if (!profile_picture_.empty())
     {
@@ -392,11 +394,11 @@ void PersonPictureControl::render_override(Renderer& renderer, const RenderConte
         TextStyle style;
         style.font_size = font_size;
         style.weight    = FontWeight::SemiBold;
-        renderer.draw_text(initials, bounds(), theme.colors().text, style);
+        renderer.draw_text(initials, bounds(), text_color, style);
     }
     else
     {
-        draw_icon(renderer, glyphs::Contact, bounds(), theme.colors().text, font_size, theme.icon_font_family);
+        draw_icon(renderer, glyphs::Contact, bounds(), text_color, font_size, theme.icon_font_family);
     }
 
     if (!has_badge())

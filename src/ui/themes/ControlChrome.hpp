@@ -1587,6 +1587,9 @@ struct ControlChromeAccess
     return radius >= 0.0f ? radius : theme.corner_radius;
 }
 
+// `theme` for the content of a row filled with the selection color, drawn in `ink`.
+[[nodiscard]] Theme selected_row_theme(const Theme& theme, const Color& ink);
+
 // ListView/TreeView/TableView row background when `list_item_subtle_selection` is set —
 // see that field's own comment for the source. Selected rows read one rung "hotter" than
 // the same unselected state (rest->secondary, hover->tertiary), except a pressed selected row,

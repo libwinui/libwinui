@@ -601,8 +601,9 @@ void NumberBoxControl::render_override(Renderer& renderer, const RenderContext& 
     {
         // The popup indicator: the secondary text color, which eras without a palette approximate
         // with the text color at the same 60% the rest of this codebase uses for it.
-        const Color color = detail::controls(theme).scroll_button_chromeless ? theme.palette.text_fill_secondary
-                                                                             : theme.colors().text.with_alpha(0.6f);
+        const Color color = detail::controls(theme).scroll_button_chromeless
+                                ? theme.palette.text_fill_secondary
+                                : theme.colors().field_text.with_alpha(0.6f);
         const Rect  glyph{bounds().right() - PopupIndicatorMargin - PopupIndicatorSize,
                           bounds().top(),
                           PopupIndicatorSize,

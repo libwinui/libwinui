@@ -492,7 +492,8 @@ protected:
             render_list_chrome(renderer, theme);
             if (content_ && owner_.is_enabled() && selected() && !detail::controls(theme).list_item_subtle_selection)
             {
-                content_->render(renderer, context.with_theme(theme.with_content_colors(theme.colors().selection_text)));
+                content_->render(renderer,
+                                 context.with_theme(detail::selected_row_theme(theme, theme.colors().selection_text)));
             }
             else if (content_)
             {

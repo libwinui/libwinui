@@ -1715,7 +1715,7 @@ void TreeViewControl::render_override(Renderer& renderer, const RenderContext& c
         {
             if (selected && is_enabled() && !detail::controls(theme).list_item_subtle_selection)
             {
-                content->second->render(renderer, context.with_theme(theme.with_content_colors(text_color)));
+                content->second->render(renderer, context.with_theme(detail::selected_row_theme(theme, text_color)));
             }
             else
             {

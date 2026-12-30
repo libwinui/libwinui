@@ -3,6 +3,7 @@
 #include "ui/themes/ControlChrome.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/Geometry.hpp"
+#include "winui/core/Input.hpp"
 #include "winui/render/Brush.hpp"
 #include "winui/render/Chrome.hpp"
 #include "winui/render/CubicBezier.hpp"
@@ -11,6 +12,7 @@
 #include "winui/render/OverlayShadow.hpp"
 #include "winui/render/Renderer.hpp"
 #include "winui/render/Text.hpp"
+#include "winui/testing/ElementAccess.hpp"
 #include "winui/testing/HeadlessUI.hpp"
 #include "winui/testing/TestRenderer.hpp"
 #include "winui/testing/WindowSeams.hpp"
@@ -19,8 +21,11 @@
 #include "winui/ui/collections/ListView.hpp"
 #include "winui/ui/collections/TableView.hpp"
 #include "winui/ui/collections/TreeView.hpp"
+#include "winui/ui/containers/Expander.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/input/ToggleSwitch.hpp"
+#include "winui/ui/media/PersonPicture.hpp"
+#include "winui/ui/spec/Control.hpp"
 #include "winui/ui/spec/Spec.hpp"
 #include "winui/ui/text/Text.hpp"
 #include "winui/ui/themes/ClassicPalette.hpp"
@@ -4219,6 +4224,15 @@ TEST_CASE("The content of a filled selected row takes the selection's text color
         CHECK(*one == theme.colors().selection_text);
         CHECK(*two == theme.colors().text);
     };
+    SECTION("TreeView, in the secondary color")
+    {
+        TreeViewControl tree;
+        tree.set_roots({TreeNode{.text = "One"}, TreeNode{.text = "Two"}});
+        tree.set_item_template([](const TreeNode& node)
+                               { return ui::Text{.text = node.text, .foreground = theme_colors::TextSecondary}.build(); });
+        tree.select("One");
+        check(tree);
+    }
     SECTION("TreeView")
     {
         TreeViewControl tree;
@@ -4252,4 +4266,78 @@ TEST_CASE("The content of a filled selected row takes the selection's text color
                 .build();
         check(*table);
     }
+}
+
+namespace
+{
+// The color `text` is drawn in, or nullopt when it isn't drawn.
+std::optional<Color> drawn_color(Element& element, const Theme& theme, std::string_view text)
+{
+    HeadlessTextMeasurer measurer;
+    (void)element.measure(Size{300.0f, 300.0f}, measurer, theme);
+    element.arrange(Rect{0.0f, 0.0f, 300.0f, 300.0f});
+    testing::TestRenderer renderer;
+    element.render(renderer, theme);
+    for (const RenderCommand& command : renderer.commands)
+    {
+        if (const auto* run = std::get_if<DrawTextRun>(&command); run != nullptr && run->text == text)
+        {
+            return run->color;
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("A heading in a selected row leaves its page color", "[theme][aero][tree_view]")
+{
+    const Theme     theme = resolve_theme(ThemeRequest{.variant = ThemeVariant::Aero}, OsThemeSnapshot{});
+    TreeViewControl tree;
+    tree.set_roots({TreeNode{.text = "One"}, TreeNode{.text = "Two"}});
+    tree.set_item_template(
+        [](const TreeNode& node) { return ui::Text{.text = node.text, .role = TextRole::Subheader}.build(); });
+    tree.select("One");
+    REQUIRE(theme.type.color.subheader);
+    CHECK(drawn_color(tree, theme, "One") == theme.colors().selection_text);
+    CHECK(drawn_color(tree, theme, "Two") == theme.type.color.subheader);
+}
+
+TEST_CASE("A control with its own fill keeps its text color on any surface", "[theme][high-contrast]")
+{
+    const ThemeRequest request = GENERATE(ThemeRequest{.mode = ThemeMode::HighContrast, .variant = ThemeVariant::Fluent2},
+                                          ThemeRequest{.variant = ThemeVariant::Luna},
+                                          ThemeRequest{.variant = ThemeVariant::Aero},
+                                          ThemeRequest{.variant = ThemeVariant::Metro},
+                                          ThemeRequest{.variant = ThemeVariant::Windows9x});
+    const Theme          theme = resolve_theme(request, OsThemeSnapshot{});
+    const Theme          row   = detail::selected_row_theme(theme, Color::from_argb(0xFF123456));
+    PersonPictureControl picture;
+    picture.set_initials("AB");
+    ExpanderControl expander;
+    expander.set_header("Header");
+    CHECK(drawn_color(picture, row, "AB") == drawn_color(picture, theme, "AB"));
+    CHECK(drawn_color(expander, row, "Header") == drawn_color(expander, theme, "Header"));
+    CHECK(drawn_color(picture, theme, "AB") == theme.button_normal.text);
+    CHECK(drawn_color(expander, theme, "Header") == theme.button_normal.text);
+}
+
+TEST_CASE("A column's own editor takes the text color of its selected row", "[theme][table_view]")
+{
+    const Theme theme = resolve_theme(ThemeRequest{.variant = ThemeVariant::Windows9x}, OsThemeSnapshot{});
+    ui::Control<ui::TableView<std::string>> table;
+    const std::unique_ptr<Element>          node = ui::build(ui::TableView<std::string>{
+        .items        = std::vector<std::string>{"One", "Two"},
+        .columns      = {{.header       = "Name",
+                          .width        = 120.0f,
+                          .text         = [](const std::string& name) { return name; },
+                          .editing_cell = [](std::string&) -> ui::Spec { return ui::Text{.text = "Editor"}; }}},
+        .selected_row = std::size_t{0},
+        .read_only    = false,
+        .control      = table,
+    });
+    (void)drawn_color(*node, theme, "One"); // lays the table out
+    ui::testing::set_focused(*table, true);
+    table->handle_key({Key::F2, KeyAction::Down});
+    REQUIRE(table->is_editing());
+    CHECK(drawn_color(*node, theme, "Editor") == theme.colors().selection_text);
 }
