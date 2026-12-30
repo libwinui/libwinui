@@ -209,6 +209,36 @@ TEST_CASE("Render draws one gradient track per shown channel, plus the preview s
     REQUIRE(r2.count_of<FillRectPattern>() == 1);         // alpha's checkerboard-behind
 }
 
+TEST_CASE("Every theme shows the channel colors on the sliders", "[color_picker][render][theme]")
+{
+    using enum ThemeVariant;
+    for (const ThemeVariant variant : {Fluent2, Fluent, Mdl2, Metro, Aero, Luna, Windows9x, Windows3x, Windows1x})
+    {
+        CAPTURE(static_cast<int>(variant));
+        const Theme          theme = resolve_theme(ThemeRequest{.variant = variant}, OsThemeSnapshot{});
+        HeadlessTextMeasurer measurer;
+        ColorPickerControl   picker{Color::from_rgba(200, 30, 60), true};
+        const Size           size = picker.measure({312.0f, Unbounded}, measurer, theme);
+        picker.arrange({0.0f, 0.0f, 312.0f, size.height});
+        TestRenderer r;
+        picker.render(r, theme);
+
+        // The hue channel runs through the six pure hues and back to red.
+        std::size_t hue_tracks = 0;
+        for (const RenderCommand& command : r.commands)
+        {
+            const auto* g = std::get_if<FillRoundedRectGradient>(&command);
+            if (g && g->brush.stops.size() == 7 && approx_color(g->brush.stops[2].color, Color::from_rgba(0, 255, 0), 0.01f))
+            {
+                ++hue_tracks;
+                CHECK(g->bounds.height >= 4.0f);
+            }
+        }
+        CHECK(hue_tracks == 1);
+        CHECK(r.count_of<FillRectPattern>() >= 1); // the alpha channel's checkerboard
+    }
+}
+
 TEST_CASE("Each visibility switch takes its part out of layout, Tab order and drawing", "[color_picker][visibility]")
 {
     ColorPickerControl picker{colors::Black, true};
