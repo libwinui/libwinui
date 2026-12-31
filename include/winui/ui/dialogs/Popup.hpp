@@ -79,7 +79,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "Popup child must be an Element");
         T* observer = child.get();
         set_parent_of(*observer, this);
-        child_ = std::move(child);
+        detail::retire(std::exchange(child_, std::move(child))); // its own handler may replace it
         mark_dirty(DirtyFlags::Visual);
         sync_popup();
         return observer;

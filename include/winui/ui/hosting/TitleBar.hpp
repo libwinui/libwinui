@@ -205,7 +205,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "TitleBar left header must be an Element");
         T* observer = element.get();
         set_parent_of(*observer, this);
-        left_header_ = std::move(element);
+        detail::retire(std::exchange(left_header_, std::move(element))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
     }
@@ -223,7 +223,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "TitleBar content must be an Element");
         T* observer = element.get();
         set_parent_of(*observer, this);
-        content_ = std::move(element);
+        detail::retire(std::exchange(content_, std::move(element))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
     }
@@ -241,7 +241,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "TitleBar right header must be an Element");
         T* observer = element.get();
         set_parent_of(*observer, this);
-        right_header_ = std::move(element);
+        detail::retire(std::exchange(right_header_, std::move(element))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
     }

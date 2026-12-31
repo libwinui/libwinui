@@ -14,6 +14,7 @@
 #include "winui/testing/TestRenderer.hpp"
 #include "winui/ui/AutomationTree.hpp"
 #include "winui/ui/Element.hpp"
+#include "winui/ui/Window.hpp"
 #include "winui/ui/collections/TableView.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/input/CheckBox.hpp"
@@ -3987,6 +3988,35 @@ TEST_CASE("A group header template builds each header's content in view from its
     CHECK(first->text() == "Group One");
     CHECK(second->text() == "Group Two");
     CHECK(first->bounds().left() >= table->bounds().left() + 20.0f); // after the chevron
+}
+
+TEST_CASE("Scrolling to the next group in a window replaces the pinned group row",
+          "[data-grid][group][sticky][lifetime]")
+{
+    HeadlessTextMeasurer                  measurer;
+    Window                                window;
+    auto*                                 grid = window.set_content(std::make_unique<TableViewControl>());
+    std::vector<std::vector<std::string>> rows;
+    std::vector<std::string>              keys;
+    for (int i = 0; i < 40; ++i)
+    {
+        rows.push_back({"row " + std::to_string(i)});
+        keys.emplace_back(i < 20 ? "First" : "Second");
+    }
+    grid->set_columns({{.header = "Name", .width = 100.0f}});
+    grid->set_rows(std::move(rows));
+    grid->set_group_keys(std::move(keys));
+    window.layout({300.0f, 200.0f}, measurer);
+    PointerEvent wheel{{50.0f, 100.0f}, PointerButton::None, PointerAction::Wheel, 120.0f};
+    (void)grid->handle_wheel(wheel);
+    window.layout({300.0f, 200.0f}, measurer);
+    CHECK(contains(drawn_text(render(*grid)), "First"));
+    for (int i = 0; i < 40; ++i)
+    {
+        (void)grid->handle_wheel(wheel);
+    }
+    window.layout({300.0f, 200.0f}, measurer);
+    CHECK(contains(drawn_text(render(*grid)), "Second"));
 }
 
 TEST_CASE("The current group's header pins under the column headers while its rows scroll", "[data-grid][group][sticky]")

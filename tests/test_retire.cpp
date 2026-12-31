@@ -10,6 +10,8 @@
 #include "winui/ui/Element.hpp"
 #include "winui/ui/Window.hpp"
 #include "winui/ui/dialogs/Dialog.hpp"
+#include "winui/ui/dialogs/Flyout.hpp"
+#include "winui/ui/dialogs/ToolTip.hpp"
 #include "winui/ui/hosting/ContentHost.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/input/CheckBox.hpp"
@@ -54,6 +56,46 @@ struct Stage
     }
 };
 } // namespace
+
+TEST_CASE("a button may replace its own content from its click", "[window][lifetime]")
+{
+    Stage          stage;
+    ButtonControl* button = stage.window.set_content(std::make_unique<ButtonControl>(""));
+    button->set_content(std::make_unique<TextControl>("before"));
+    button->on_click([&] { button->set_content(std::make_unique<TextControl>("after")); });
+    stage.layout();
+    stage.click(button);
+    stage.layout();
+    const auto* text = dynamic_cast<const TextControl*>(button->content());
+    REQUIRE(text != nullptr);
+    CHECK(text->text() == "after");
+}
+
+TEST_CASE("a button may replace the flyout or tool tip anchor it is", "[window][lifetime]")
+{
+    Stage          stage;
+    ButtonControl* button = nullptr;
+    ElementWatch   first;
+    const auto     run = [&](auto* owner)
+    {
+        button = owner->set_anchor(std::make_unique<ButtonControl>("before"));
+        first.reset(button);
+        button->on_click([&, owner] { button = owner->set_anchor(std::make_unique<ButtonControl>("after")); });
+        stage.layout();
+        stage.click(button);
+        stage.layout();
+        CHECK(first.get() == nullptr);
+        CHECK(owner->anchor() == button);
+    };
+    SECTION("tool tip")
+    {
+        run(stage.window.set_content(std::make_unique<ToolTipControl>()));
+    }
+    SECTION("flyout")
+    {
+        run(stage.window.set_content(std::make_unique<FlyoutControl>()));
+    }
+}
 
 TEST_CASE("a button may replace the window content it sits in", "[window][lifetime]")
 {

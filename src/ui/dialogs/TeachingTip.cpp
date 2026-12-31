@@ -629,7 +629,7 @@ void TeachingTipControl::adopt(std::unique_ptr<Element>& slot, std::unique_ptr<E
     {
         set_parent_of(*element, this);
     }
-    slot = std::move(element);
+    detail::retire(std::exchange(slot, std::move(element))); // its own handler may replace it
     mark_dirty(DirtyFlags::Visual);
 }
 

@@ -2279,7 +2279,7 @@ void TableViewControl::update_sticky_header()
     sticky_rect_ = Rect{};
     if (!sticky_headers_ || groups_.empty() || measurer_ == nullptr || theme_ == nullptr || order_.empty())
     {
-        sticky_row_.reset();
+        detail::retire(std::move(sticky_row_));
         sticky_position_ = detail::NoIndex;
         return;
     }
@@ -2289,7 +2289,7 @@ void TableViewControl::update_sticky_header()
     const std::size_t group  = position_group(top);
     if (group >= groups_.size() || groups_[group].header >= order_.size())
     {
-        sticky_row_.reset();
+        detail::retire(std::move(sticky_row_));
         sticky_position_ = detail::NoIndex;
         return;
     }
@@ -2307,7 +2307,7 @@ void TableViewControl::update_sticky_header()
     }
     if (!sticky_row_ || sticky_position_ != header)
     {
-        sticky_row_ = std::make_unique<TableViewRow>(this, header);
+        detail::retire(std::exchange(sticky_row_, std::make_unique<TableViewRow>(this, header)));
         set_parent_of(*sticky_row_, this);
         sticky_position_ = header;
     }

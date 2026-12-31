@@ -111,7 +111,7 @@ public:
         {
             set_parent_of(*observer, this);
         }
-        pane_ = std::move(pane);
+        detail::retire(std::exchange(pane_, std::move(pane))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
     }
@@ -132,7 +132,7 @@ public:
         {
             set_parent_of(*observer, this);
         }
-        content_ = std::move(content);
+        detail::retire(std::exchange(content_, std::move(content))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
     }

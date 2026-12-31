@@ -62,7 +62,7 @@ void PullToRefreshControl::replace_indicator(std::unique_ptr<Element> content)
         content = std::move(icon);
     }
     set_parent_of(*content, this);
-    indicator_ = std::move(content);
+    detail::retire(std::exchange(indicator_, std::move(content)));
     start_indicator_animations();
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
 }

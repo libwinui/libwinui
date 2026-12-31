@@ -112,7 +112,7 @@ Element* AnimatedVisualPlayerControl::set_fallback_content(std::unique_ptr<Eleme
     else
     {
         set_parent_of(*content, this);
-        fallback_ = std::move(content);
+        detail::retire(std::exchange(fallback_, std::move(content)));
     }
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
     return observer;
