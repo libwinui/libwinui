@@ -73,17 +73,19 @@ A module exports no macros. `<winui/Macros.hpp>` has all of libwinui's, and decl
 
 ## The Standard Library
 
-By default the module includes the standard headers before its module declaration. `LIBWINUI_MODULE_IMPORT_STD=ON` makes it use `import std;` instead, which needs CMake to provide `import std;` for C++23: CMake 4.5 and newer, or CMake 4.4 with its experimental gate `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` set before `project()` in the top-level project. CMake 4.4 offers it for clang only with libc++ or libstdc++, so clang-cl builds keep the headers there.
+By default the module includes the standard headers before its module declaration. `LIBWINUI_MODULE_IMPORT_STD=ON` makes it use `import std;` instead, which needs CMake to provide `import std;` for C++23: CMake 4.5 and newer, or CMake 4.4 with its experimental gate `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` set before `project()` in the top-level project. It also needs MSVC. clang-cl can't compile the C++/WinRT headers next to `import std;`, so its builds keep the standard headers.
 
-With `import std;` in the module, every target that links `winui::winui` needs the `CXX_MODULE_STD` property on, even one that never writes `import std;` itself. MSVC defines a few standard constants (`std::strong_ordering::less`, ...) only in the standard library module's object file, and CMake links it only into targets with the property:
+With `import std;` in the module and CMake 4.4, every target that links `winui::winui` needs the `CXX_MODULE_STD` property on, even one that never writes `import std;` itself. MSVC defines a few standard constants (`std::strong_ordering::less`, ...) only in the standard library module's object file, and CMake 4.4 links it only into targets with the property:
 
 ```cmake
 set_target_properties(my_app PROPERTIES CXX_MODULE_STD ON)
 ```
 
+CMake 4.5 links it into every target that is scanned for modules and has no such property.
+
 An installed libwinui built that way hands it on: the consumer's CMake has to provide `import std;` as well, with CMake 4.4 through the same gate in its own top-level project.
 
-libwinui's own build turns `import std;` on wherever CMake provides it (`AUTO`, the default, does that only when libwinui is the top-level project) and sets the property on its targets.
+libwinui's own build turns `import std;` on for MSVC wherever CMake provides it (`AUTO`, the default, does that only when libwinui is the top-level project) and sets the property on its targets.
 
 Either way your files can use the standard headers or `import std;`. Both name the same entities.
 

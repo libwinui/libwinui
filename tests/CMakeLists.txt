@@ -203,6 +203,7 @@ if(TARGET winui::testing)
         CXX_SCAN_FOR_MODULES ON
         CXX_MODULE_STD ${winui_import_std}
         CXX_EXTENSIONS OFF)
+    winui_embed_debug_info(winui_module_import)
     winui_set_warnings(winui_module_import)
     add_test(NAME module_import COMMAND winui_module_import)
 endif()
