@@ -384,6 +384,7 @@ Element* TabsControl::insert_tab(std::size_t index, ui::Tab spec)
         set_parent_of(*observer, this);
     }
     tabs_.insert(tabs_.begin() + static_cast<std::ptrdiff_t>(index), std::move(tab));
+    close_hover_tip();
     if (selected_index_ == detail::NoIndex)
     {
         selected_index_ = 0;
@@ -422,6 +423,7 @@ void TabsControl::remove_tab(std::size_t index)
     tabs_.erase(tabs_.begin() + static_cast<std::ptrdiff_t>(index));
     hovered_index_ = pressed_index_ = close_hovered_ = close_pressed_ = detail::NoIndex;
     dragging_                                                         = false;
+    close_hover_tip();
 
     // Removing the selected tab selects the one now at its index, or the last.
     bool moved_selection = false;
@@ -455,6 +457,12 @@ void TabsControl::remove_tab(std::size_t index)
     {
         on_selection_changed_(std::string{selected_key()}); // a copy: the handler may remove the tab
     }
+}
+
+void TabsControl::close_hover_tip()
+{
+    hover_tip_->close();
+    hover_tip_key_ = -1;
 }
 
 void TabsControl::remove_tab(std::string_view key)
@@ -495,6 +503,7 @@ void TabsControl::move_tab(std::size_t from, std::size_t to)
     cursor_index_   = remap(cursor_index_);
     pressed_index_  = remap(pressed_index_);
     hovered_index_  = remap(hovered_index_);
+    close_hover_tip();
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
     if (on_tabs_changed_)
     {
@@ -539,6 +548,10 @@ void TabsControl::set_header(std::size_t index, std::string header)
 {
     if (index < tabs_.size())
     {
+        if (hover_tip_key_ == static_cast<int>(index) * 2 && tabs_[index].header != header)
+        {
+            close_hover_tip();
+        }
         tabs_[index].header = std::move(header);
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
     }
@@ -1230,6 +1243,7 @@ bool TabsControl::pointer_override(const PointerEvent& e)
     }
 
     bool handled = false;
+    bool moved   = false;
     switch (e.action)
     {
         case PointerAction::Move:
@@ -1264,6 +1278,7 @@ bool TabsControl::pointer_override(const PointerEvent& e)
                     }
                     if (target != pressed_index_)
                     {
+                        moved = true;
                         move_tab(pressed_index_, target);
                     }
                 }
@@ -1375,6 +1390,10 @@ bool TabsControl::pointer_override(const PointerEvent& e)
         key    = TipScrollForward;
         text   = strings().tabs.scroll_forward;
         anchor = *scroll_increase_bounds();
+    }
+    else if (dragging_ || moved)
+    {
+        // No tip while dragging. After a move over and over_close name the wrong tab, or none.
     }
     else if (over_close != detail::NoIndex)
     {

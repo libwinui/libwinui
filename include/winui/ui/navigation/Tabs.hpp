@@ -485,6 +485,7 @@ private:
     /// button's name): one ToolTip whose empty anchor moves under what the pointer is over.
     std::unique_ptr<ToolTipControl> hover_tip_;
     int                             hover_tip_key_ = -1;
+    void                            close_hover_tip(); // the tab it named moved or went away
 
     // ---- layout results ----
     mutable float        item_height_  = 32.0f;
