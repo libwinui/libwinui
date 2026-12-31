@@ -980,7 +980,7 @@ ui::Spec split_view_page(Context&)
                             },
                             .content = ui::VerticalStack{
                                 .content = {
-                                    ui::Text{.text = "SPLITVIEW CONTENT", .role = ui::TextRole::BodyStrong},
+                                    ui::Text{.text = "PAGE CONTENT", .role = ui::TextRole::BodyStrong},
                                     ui::Text{.text = page},
                                 },
                             },
@@ -1083,7 +1083,7 @@ ui::Spec split_view_page(Context&)
                                                       .column  = 0,
                                                       // Wrapped: beside the 256px
                                                       // pane only 132px are left, and a clipped "T" looks like a bug.
-                                                      .content = ui::Text{.text     = "SPLITVIEW CONTENT",
+                                                      .content = ui::Text{.text     = "PAGE CONTENT",
                                                                           .role     = ui::TextRole::BodyStrong,
                                                                           .wrapping = ui::TextWrapping::WrapWholeWords,
                                                                           .margin   = ui::Edges{.left = 12.0f, .top = 12.0f},

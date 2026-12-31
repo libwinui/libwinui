@@ -378,12 +378,6 @@ std::vector<std::string> all_titles()
     return titles;
 }
 
-// White in the light theme, black in the dark.
-ui::Color page_100(const ui::Theme& t)
-{
-    return t.dark ? ui::colors::Black : ui::colors::White;
-}
-
 // The sample's cliff photo, drawn: a tall photo to parallax.
 const ui::Bitmap& cliff_photo()
 {
@@ -461,6 +455,7 @@ ui::Spec parallax_view_page(Context&)
                                                                        .control              = list_parallax,
                                                                        .content = ui::Image{.source = cliff_photo()}}},
                                       ui::Cell{.content = ui::ListView<std::string>{.items = all_titles(),
+                                                                                    .selection_mode = ui::SelectionMode::None,
                                                                                     .vertical_alignment = ui::Alignment::Leading,
                                                                                     .accessibility = {.name = "all "
                                                                                                               "sample"
@@ -531,7 +526,7 @@ ui::Spec parallax_view_page(Context&)
     // The list's dark wash, its white rows and its header (the sample's ListView.Background,
     // item template and ListView.Header).
     list->set_background(ui::Color::from_argb(0x80000000));
-    list->set_foreground(page_100);
+    list->set_foreground(ui::colors::White);
     auto header = std::make_unique<ui::TextControl>("Scroll the list to see parallaxing of image");
     header->set_role(ui::TextRole::Title);
     header->set_wrapping(ui::TextWrapping::WrapWholeWords);
