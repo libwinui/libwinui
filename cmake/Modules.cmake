@@ -28,20 +28,39 @@
 # CMakeLists.txt turns it off for everything else, so the targets here turn it back on. A consumer
 # with a minimum of 3.28 or newer has it on by default.
 
+# CMake 4.4 lists the standards with import std, 4.5 only names the metadata file it found. CMake 4.5
+# finds one for clang-cl too, but clang can't compile the C++/WinRT headers next to import std.
+set(winui_import_std_available OFF)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND ("23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD OR CMAKE_CXX_STDLIB_MODULES_JSON))
+    set(winui_import_std_available ON)
+endif()
+
 set(LIBWINUI_MODULE_IMPORT_STD AUTO CACHE STRING "import std inside the modules: AUTO, ON or OFF")
 set_property(CACHE LIBWINUI_MODULE_IMPORT_STD PROPERTY STRINGS AUTO ON OFF)
 if(LIBWINUI_MODULE_IMPORT_STD STREQUAL "AUTO")
-    if("23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD AND LIBWINUI_STANDALONE)
+    if(winui_import_std_available AND LIBWINUI_STANDALONE)
         set(winui_import_std ON)
     else()
         set(winui_import_std OFF)
     endif()
-elseif(LIBWINUI_MODULE_IMPORT_STD AND NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
-    message(FATAL_ERROR "LIBWINUI_MODULE_IMPORT_STD is ON, but CMake ${CMAKE_VERSION} provides no import std for C++23 here: ${CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE}")
+elseif(LIBWINUI_MODULE_IMPORT_STD AND NOT winui_import_std_available)
+    message(FATAL_ERROR "LIBWINUI_MODULE_IMPORT_STD is ON, but it needs MSVC and a CMake that provides import std for C++23, this is ${CMAKE_CXX_COMPILER_ID} with CMake ${CMAKE_VERSION}. ${CMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE}")
 else()
     set(winui_import_std ${LIBWINUI_MODULE_IMPORT_STD})
 endif()
 message(STATUS "libwinui: modules winui and winui.testing, import std: ${winui_import_std}")
+
+# CMake compiles the std module once for each set of compile options, and with /Zi all of these
+# compiles write the same vc140.pdb, which fails a link running at the same time (LNK4099). /Z7 keeps
+# the debug info in the object files. CMake passes a target's options on to the std module, but not
+# its MSVC_DEBUG_INFORMATION_FORMAT, so it takes both.
+function(winui_embed_debug_info target)
+    if(winui_import_std)
+        set_target_properties(${target} PROPERTIES
+            MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+        target_compile_options(${target} PRIVATE $<$<CONFIG:Debug,RelWithDebInfo>:/Z7>)
+    endif()
+endfunction()
 
 # Adds a module unit wrapper for each of <sources> to <target>. The depfile regenerates a wrapper
 # when its source or any libwinui header the source reaches changes.
@@ -82,6 +101,7 @@ function(winui_add_module target export_name file)
         CXX_SCAN_FOR_MODULES ON
         CXX_MODULE_STD ${winui_import_std}
         POSITION_INDEPENDENT_CODE ON)
+    winui_embed_debug_info(${target})
     # The wrapper already includes a source's system headers in front of the module declaration,
     # so the source's own include of them does nothing. A header without #pragma once (<commdlg.h>,
     # <imm.h>) still gets opened again, and MSVC and clang warn about an include in the purview.
@@ -115,6 +135,7 @@ function(winui_import_module_targets dir)
             set_target_properties(${target} PROPERTIES
                 CXX_SCAN_FOR_MODULES ON
                 CXX_MODULE_STD ${winui_import_std})
+            winui_embed_debug_info(${target})
         endif()
     endforeach()
 endfunction()
