@@ -527,8 +527,11 @@ bool MenuBarControl::pointer_override(const PointerEvent& e)
                 mark_dirty(DirtyFlags::Visual);
             }
             hovered_header_ = over;
+            // A menu that opens sends a move from where the pointer rests, which switches nothing.
+            const bool moved = e.position != pointer_at_;
+            pointer_at_      = e.position;
             // With a menu open, the header under the pointer opens its own.
-            if (over != detail::NoIndex && open_index_ != detail::NoIndex && over != open_index_)
+            if (moved && over != detail::NoIndex && open_index_ != detail::NoIndex && over != open_index_)
             {
                 open(over);
             }

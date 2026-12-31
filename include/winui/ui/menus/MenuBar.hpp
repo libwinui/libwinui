@@ -232,7 +232,8 @@ private:
     std::size_t focused_header_      = 0;
     std::size_t hovered_header_      = detail::NoIndex;
     std::size_t pointer_down_header_ = detail::NoIndex;
-    double      closing_ms_          = -1.0; // the close fade's clock; negative when not fading
+    Point       pointer_at_{};      // the last move's position
+    double      closing_ms_ = -1.0; // the close fade's clock; negative when not fading
 
     mutable std::vector<float> header_widths_;
     mutable float              header_height_ = 0.0f;
