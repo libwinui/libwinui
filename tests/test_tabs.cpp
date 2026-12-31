@@ -12,6 +12,7 @@
 #include "winui/ui/AutomationTree.hpp"
 #include "winui/ui/Element.hpp"
 #include "winui/ui/Window.hpp"
+#include "winui/ui/dialogs/ToolTip.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/navigation/Tabs.hpp"
 #include "winui/ui/text/Text.hpp"
@@ -716,6 +717,83 @@ TEST_CASE("Dragging a tab reorders the strip, and the selection and its key trav
     view.handle_pointer({view.tab_bounds(0)->center(), PointerButton::Left, PointerAction::Down});
     view.handle_pointer({Point{view.tab_bounds(2)->center().x + 5.0f, start.y}, PointerButton::Left, PointerAction::Move});
     CHECK(view.header(0) == "B");
+}
+
+TEST_CASE("The tool tip names the tab under the pointer after a drag and after a close", "[tabs][input]")
+{
+    HeadlessTextMeasurer m;
+    const Theme          theme = Theme::light();
+    TabsControl          view;
+    for (const char* h : {"A", "B", "C"})
+    {
+        view.add_tab(document(h));
+    }
+    lay_out(view, m, theme, {800.0f, 300.0f});
+    std::vector<Element*> live;
+    ElementAccess::collect_live(view, live);
+    const auto* tip = dynamic_cast<const ToolTipControl*>(live.at(1));
+    REQUIRE(tip != nullptr);
+    const auto named = [&] { return dynamic_cast<const TextControl*>(tip->content())->text(); };
+
+    const Point start = view.tab_bounds(0)->center();
+    const Point end   = Point{view.tab_bounds(2)->center().x + 5.0f, start.y};
+    view.handle_pointer({end, PointerButton::None, PointerAction::Move});
+    CHECK(named() == "C");
+    view.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+    view.handle_pointer({end, PointerButton::Left, PointerAction::Move});
+    lay_out(view, m, theme, {800.0f, 300.0f});
+    view.handle_pointer({end, PointerButton::Left, PointerAction::Up});
+    CHECK(view.header(2) == "A");
+    CHECK(named() == "A");
+
+    view.handle_pointer({start, PointerButton::None, PointerAction::Move});
+    CHECK(named() == "B");
+    view.remove_tab(0);
+    lay_out(view, m, theme, {800.0f, 300.0f});
+    view.handle_pointer({start, PointerButton::None, PointerAction::Move});
+    CHECK(named() == "C");
+
+    view.set_header(0, "C*");
+    view.handle_pointer({start, PointerButton::None, PointerAction::Move});
+    CHECK(named() == "C*");
+    view.insert_tab(0, document("D"));
+    lay_out(view, m, theme, {800.0f, 300.0f});
+    view.handle_pointer({start, PointerButton::None, PointerAction::Move});
+    CHECK(named() == "D");
+}
+
+TEST_CASE("A tab without a close button can be dragged onto another tab's close button", "[tabs][input]")
+{
+    HeadlessTextMeasurer m;
+    const Theme          theme = Theme::light();
+    TabsControl          view;
+    view.add_tab(document("Pinned", false));
+    view.add_tab(document("B"));
+    lay_out(view, m, theme, {800.0f, 300.0f});
+
+    const Point start = view.tab_bounds(0)->center();
+    const Point close = view.close_button_bounds(1)->center();
+    view.handle_pointer({start, PointerButton::Left, PointerAction::Down});
+    SECTION("the tab moves")
+    {
+        view.handle_pointer({close, PointerButton::Left, PointerAction::Move});
+        CHECK(view.header(1) == "Pinned");
+    }
+    SECTION("the handler removes the tabs")
+    {
+        bool removing = false;
+        view.on_tabs_changed(
+            [&]
+            {
+                if (!std::exchange(removing, true))
+                {
+                    view.remove_tab(1);
+                    view.remove_tab(0);
+                }
+            });
+        view.handle_pointer({close, PointerButton::Left, PointerAction::Move});
+        CHECK(view.tab_count() == 0);
+    }
 }
 
 TEST_CASE("Closing a tab with the pointer in the strip holds the Equal width until it leaves", "[tabs][layout]")
