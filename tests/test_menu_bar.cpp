@@ -471,6 +471,24 @@ TEST_CASE("transition_opacity(): shown whole while it slides in, faded out over 
     REQUIRE_FALSE(ui::testing::popup_open(m));
 }
 
+TEST_CASE("A pointer resting on a header doesn't undo switching menus with the arrow keys", "[menu][keyboard]")
+{
+    MenuWindow w{{MenuBarItem{.text = "File", .items = {cmd("New")}}, MenuBarItem{.text = "Edit", .items = {cmd("Cut")}}}};
+    const Point file  = header_point(*w.menu, 0);
+    auto        seams = ui::testing::seams(w.window);
+    seams.handle_pointer(move(file));
+    w.click(file);
+    REQUIRE(w.menu->open_index() == 0);
+    w.press(Key::ArrowRight);
+    seams.handle_pointer(move(file)); // the window repeats the last position after a popup change
+    w.relayout();
+    CHECK(w.menu->open_index() == 1);
+
+    seams.handle_pointer(move({file.x + 1.0f, file.y}));
+    w.relayout();
+    CHECK(w.menu->open_index() == 0);
+}
+
 TEST_CASE("Losing focus force-closes an open menu", "[menu][state]")
 {
     MenuBarControl m = make_menu();
