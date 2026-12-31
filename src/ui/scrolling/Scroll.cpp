@@ -953,7 +953,10 @@ void ScrollControl::render_override(Renderer& renderer, const RenderContext& con
     {
         renderer.fill_rounded_rect(bounds(), 0.0f, *background);
     }
-    renderer.push_clip(viewport_rect());
+    Rect shown = viewport_rect();
+    shown.y += covered_top_;
+    shown.height = std::max(0.0f, shown.height - covered_top_);
+    renderer.push_clip(shown);
     if (child_)
     {
         const bool zoomed = zoom_factor_ != 1.0f;

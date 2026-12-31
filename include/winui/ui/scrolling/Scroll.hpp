@@ -796,8 +796,9 @@ private:
                     (std::max)(0.0f, bounds().width - vertical_gutter_),
                     (std::max)(0.0f, bounds().height - horizontal_gutter_)};
     }
-    Size extent_{};
-    bool laid_out_ = false;
+    Size  extent_{};
+    bool  laid_out_    = false;
+    float covered_top_ = 0.0f; // under a list's pinned header, where the content doesn't show
 
     ScrollBarOverlay vertical_bar_{Orientation::Vertical};
     ScrollBarOverlay horizontal_bar_{Orientation::Horizontal};
