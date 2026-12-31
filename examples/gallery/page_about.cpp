@@ -268,12 +268,12 @@ constexpr std::array AboutTexts{
           "It reports both axes while dragged and resizes nothing itself, the app applies each change. Drag the "
           "grip in the corner."},
     About{"RichEdit",
-          "It paints itself and only follows the window's light or dark mode, and RTF goes in and out. Format "
-          "text, search with Find, and right-click for the Share item."},
+          "It paints itself in the system's window color, usually white, whatever the theme, and RTF goes in "
+          "and out. Format text, search with Find, and right-click for the Share item."},
     About{"RichEditBox",
           "libwinui draws this editor itself, without a child window. Ctrl+B, Ctrl+I, Ctrl+U and the context "
-          "menu format text, and RTF goes in and out. Format some text, undo it, search with Find, and right- "
-          "click for the Share item."},
+          "menu format text, and RTF goes in and out. Format some text, undo it, search with Find, and "
+          "right-click for the Share item."},
     About{"RichText",
           "Text can flow on into overflow containers, and selection is on by default. Select text, copy it, and "
           "narrow the window to watch the overflow."},

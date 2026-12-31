@@ -20,10 +20,10 @@ namespace native_controls
 /// context menu with app items.
 ///
 /// A NativeControl: its HWND is created by the window's NativeHost when it is first laid out
-/// under ui::run(), and follows the window's light/dark mode only. Offsets are UTF-8 byte
-/// offsets in which each paragraph mark is one '\r'. Has no ui:: spec; build it imperatively and
-/// drop the unique_ptr into a declared tree. The HWND-free editor with the same document calls
-/// is ui::RichEditBoxControl.
+/// under ui::run(). It keeps the system's window colors, only its context menu follows the
+/// window's light/dark mode. Offsets are UTF-8 byte offsets in which each paragraph mark is one
+/// '\r'. Has no ui:: spec; build it imperatively and drop the unique_ptr into a declared tree. The
+/// HWND-free editor with the same document calls is ui::RichEditBoxControl.
 ///
 /// Example:
 /// @code
