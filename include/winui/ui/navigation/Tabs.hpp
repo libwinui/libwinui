@@ -422,7 +422,7 @@ private:
         {
             set_parent_of(*element, this);
         }
-        slot = std::move(element);
+        detail::retire(std::exchange(slot, std::move(element))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
     }
 

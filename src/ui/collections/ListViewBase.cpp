@@ -1257,7 +1257,7 @@ void ListViewBase::set_group_keys(std::vector<std::string> keys)
         return;
     }
     group_keys_ = std::move(keys);
-    sticky_.reset();
+    detail::retire(std::move(sticky_));
     sticky_group_.reset();
     reset_repeater();
 }
@@ -1265,7 +1265,7 @@ void ListViewBase::set_group_keys(std::vector<std::string> keys)
 void ListViewBase::set_group_header_template(GroupHeaderTemplate header_template)
 {
     group_header_template_ = std::move(header_template);
-    sticky_.reset();
+    detail::retire(std::move(sticky_));
     sticky_group_.reset();
     reset_repeater();
 }
@@ -1275,7 +1275,7 @@ void ListViewBase::set_sticky_group_headers(bool sticky)
     sticky_headers_ = sticky;
     if (!sticky)
     {
-        sticky_.reset();
+        detail::retire(std::move(sticky_));
         sticky_group_.reset();
     }
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
@@ -2681,7 +2681,9 @@ void ListViewBase::update_sticky_header()
         {
             content = std::make_unique<GroupHeaderText>(group_key(*group));
         }
-        sticky_ = std::make_unique<ListItemContainer>(*this, ListItemContainer::Role::GroupHeader, std::move(content));
+        detail::retire(
+            std::exchange(sticky_,
+                          std::make_unique<ListItemContainer>(*this, ListItemContainer::Role::GroupHeader, std::move(content))));
         set_parent_of(*sticky_, this);
         sticky_group_ = group;
     }

@@ -489,6 +489,40 @@ TEST_CASE("Grouped items get headers, and the current group's header pins to the
     CHECK(pinned);
 }
 
+TEST_CASE("Scrolling to the next group in a window replaces the pinned header", "[list-view-base][groups][lifetime]")
+{
+    HeadlessTextMeasurer measurer;
+    Window               window;
+    auto*                list = window.set_content(std::make_unique<ListViewControl>());
+    list->set_items(names(30));
+    list->set_item_height(40.0f);
+    std::vector<std::string> keys;
+    for (const char* key : {"A", "B", "C"})
+    {
+        keys.insert(keys.end(), 10, key);
+    }
+    list->set_group_keys(keys);
+    window.layout({300.0f, 300.0f}, measurer);
+    const auto pinned_at = [&](float offset)
+    {
+        list->scroll_view()->scroll_to(0.0f, offset, {.animation_mode = ui::ScrollAnimationMode::Disabled});
+        window.layout({300.0f, 300.0f}, measurer);
+        TestRenderer r;
+        list->render(r);
+        std::string text;
+        for (const RenderCommand& c : r.commands)
+        {
+            if (const auto* t = std::get_if<DrawTextRun>(&c); t != nullptr && t->text.size() == 1)
+            {
+                text = t->text; // drawn after the rows
+            }
+        }
+        return text;
+    };
+    CHECK(pinned_at(200.0f) == "A");
+    CHECK(pinned_at(600.0f) == "B");
+}
+
 TEST_CASE("scroll_into_view: Default scrolls the least, Leading puts the item at the top", "[list-view-base][scroll]")
 {
     ListViewControl list;

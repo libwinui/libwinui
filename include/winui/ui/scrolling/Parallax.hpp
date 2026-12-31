@@ -83,7 +83,7 @@ public:
         {
             set_parent_of(*observer, this);
         }
-        child_ = std::move(child);
+        detail::retire(std::exchange(child_, std::move(child))); // its own handler may replace it
         if (child_)
         {
             attach_child();

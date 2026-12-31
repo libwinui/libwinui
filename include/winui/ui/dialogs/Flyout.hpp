@@ -89,7 +89,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "Flyout anchor must be an Element");
         T* observer = anchor.get();
         set_parent_of(*observer, this);
-        anchor_ = std::move(anchor);
+        detail::retire(std::exchange(anchor_, std::move(anchor))); // its own handler may replace it
         adopt_anchor(observer);
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
@@ -400,7 +400,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "Flyout content must be an Element");
         T* observer = content.get();
         set_parent_of(*observer, this);
-        content_ = std::move(content);
+        detail::retire(std::exchange(content_, std::move(content))); // its own handler may replace it
         sync_popup();
         return observer;
     }

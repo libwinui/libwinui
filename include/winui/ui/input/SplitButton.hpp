@@ -107,7 +107,7 @@ public:
         static_assert(std::is_base_of_v<Element, T>, "SplitButton content must be an Element");
         T* observer = content.get();
         set_parent_of(*observer, this);
-        content_ = std::move(content);
+        detail::retire(std::exchange(content_, std::move(content))); // its own handler may replace it
         mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
         return observer;
     }
