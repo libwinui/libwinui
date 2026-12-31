@@ -22,6 +22,7 @@
 #include "winui/ui/panels/Stack.hpp"
 #include "winui/ui/text/Text.hpp"
 #include "winui/ui/themes/Theme.hpp"
+#include "winui/ui/themes/ThemeSource.hpp"
 
 #include <algorithm>
 #include <any>
@@ -521,6 +522,52 @@ TEST_CASE("Scrolling to the next group in a window replaces the pinned header", 
     };
     CHECK(pinned_at(200.0f) == "A");
     CHECK(pinned_at(600.0f) == "B");
+}
+
+TEST_CASE("A pinned header leaves a full scroll bar uncovered", "[list-view-base][groups][scroll]")
+{
+    HeadlessTextMeasurer measurer;
+    const Theme          theme = resolve_theme(ThemeRequest{.variant = ThemeVariant::Windows9x}, OsThemeSnapshot{});
+    ListViewControl      list;
+    list.set_items(names(30));
+    list.set_item_height(40.0f);
+    list.set_group_keys(std::vector<std::string>(30, "A"));
+    const auto lay_out = [&]
+    {
+        (void)list.measure({300.0f, 300.0f}, measurer, theme);
+        list.arrange({0.0f, 0.0f, 300.0f, 300.0f});
+    };
+    lay_out();
+    list.scroll_view()->scroll_to(0.0f, 200.0f, {.animation_mode = ui::ScrollAnimationMode::Disabled});
+    lay_out();
+    TestRenderer r;
+    list.render(r, theme);
+
+    const Rect  view  = list.scroll_view()->bounds();
+    const float bar   = view.x + list.scroll_view()->viewport_width();
+    const Point arrow = {(bar + view.right()) / 2.0f, view.y + 4.0f};
+    REQUIRE(bar < view.right());
+    std::vector<Rect> clips;
+    bool              arrow_drawn = false;
+    for (const RenderCommand& c : r.commands)
+    {
+        if (const auto* clip = std::get_if<PushClip>(&c))
+        {
+            clips.push_back(clip->bounds);
+        }
+        else if (std::holds_alternative<PopClip>(c))
+        {
+            clips.pop_back();
+        }
+        else if (const auto* fill = std::get_if<FillRoundedRect>(&c); fill != nullptr && fill->bounds.contains(arrow))
+        {
+            const bool in_bar  = fill->bounds.x >= bar - 0.5f;
+            const bool visible = std::ranges::all_of(clips, [&](const Rect& at) { return at.contains(arrow); });
+            arrow_drawn        = arrow_drawn || (in_bar && visible);
+            CHECK((in_bar || fill->bounds.width >= 290.0f)); // the header stops at the bar
+        }
+    }
+    CHECK(arrow_drawn);
 }
 
 TEST_CASE("scroll_into_view: Default scrolls the least, Leading puts the item at the top", "[list-view-base][scroll]")

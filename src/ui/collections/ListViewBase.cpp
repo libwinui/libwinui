@@ -2687,7 +2687,7 @@ void ListViewBase::update_sticky_header()
         set_parent_of(*sticky_, this);
         sticky_group_ = group;
     }
-    const float width = scroll_->bounds().width;
+    const float width = scroll_->viewport_rect().width;
     const Size  size  = sticky_->measure(Size{width, Unbounded}, *last_measurer_, *last_theme_);
     // Pinned at the top until the next group's header pushes it up.
     float bottom = std::numeric_limits<float>::max();
@@ -2727,6 +2727,7 @@ void ListViewBase::arrange_override(const Rect& final_rect, const ArrangeContext
         scroll_->jump_to_vertical_offset(scroll_->scrollable_height());
     }
     update_sticky_header();
+    scroll_->covered_top_ = sticky_ && sticky_group_ ? sticky_h_ : 0.0f;
 }
 
 // ---- render ----
@@ -2767,16 +2768,7 @@ void ListViewBase::render_override(Renderer& renderer, const RenderContext& cont
 
     const Rect view   = scroll_->bounds();
     const bool pinned = sticky_ && sticky_group_ && sticky_h_ > 0.0f;
-    if (pinned)
-    {
-        // The items do not show under a pinned header.
-        renderer.push_clip(Rect{view.x, view.y + sticky_h_, view.width, std::max(0.0f, view.height - sticky_h_)});
-    }
     scroll_->render(renderer, context);
-    if (pinned)
-    {
-        renderer.pop_clip();
-    }
 
     if (!ghosts_.empty())
     {
@@ -2832,8 +2824,9 @@ bool ListViewBase::covers_children_at(Point p) const
     {
         return false;
     }
-    const Rect view = scroll_->bounds();
-    return p.y >= view.y && p.y < view.y + sticky_h_ && p.x < view.right() - 16.0f;
+    const Rect  view = scroll_->bounds();
+    const float bar  = std::max(16.0f, scroll_->vertical_gutter_);
+    return p.y >= view.y && p.y < view.y + sticky_h_ && p.x < view.right() - bar;
 }
 
 bool ListViewBase::takes_arrow_key(Key key) const
