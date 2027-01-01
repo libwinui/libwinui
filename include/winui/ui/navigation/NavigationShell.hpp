@@ -211,7 +211,7 @@ LIBWINUI_EXPORT struct NavigationShellExpandedChangedArgs
 ///                           ui::NavItem{.text = "Mail", .key = "mail", .icon = ui::symbol_glyph(ui::Symbol::Mail)}},
 /// });
 /// @endcode
-LIBWINUI_EXPORT class NavigationShellControl final : public Element, private ValueProvider
+LIBWINUI_EXPORT class NavigationShellControl final : public Element, private ValueProvider, private SelectionProvider
 {
     /// Forwards to the owned elements and the active content.
     void sync_composition_override(detail::Compositor& compositor, const Theme& theme) override;
@@ -714,9 +714,13 @@ public:
     /// controls on an inactive item's page are hidden.
     void sync_native(NativeHost& host) override;
     // ---- automation ----
-    /// Only the active content and the owned pane elements are automation children. The items are
-    /// drawn rows, and the control exposes the selected item's text as a read-only value.
+    /// The pane's own elements, a ListItem for each entry the pane or the top bar shows, then the
+    /// active content, which comes first while an open pane covers it. An entry can be selected and
+    /// invoked, and a group expanded and collapsed.
+    /// The control also exposes the selected item's text as a read-only value.
     void automation_children(std::vector<Element*>& out) const override;
+    /// The entry under the keyboard cursor.
+    [[nodiscard]] Element* automation_focus() const override;
     /// AutomationRole::List.
     [[nodiscard]] inline AutomationRole automation_role() const override
     {
@@ -780,6 +784,7 @@ private:
     // beside or under its group, kept inside the `client` rect.
     bool place_flyout(Element& content, Size client, const MeasureContext& context);
     friend class NavFlyoutList;
+    friend class NavItemAutomation;
 
     /// The keyboard cursor's stand-in for the top bar's overflow button.
     static constexpr std::size_t OverflowStop = static_cast<std::size_t>(-3);
@@ -992,6 +997,9 @@ private:
     // Setting symbol as its fallback.
     std::unique_ptr<AnimatedIconControl> settings_icon_;
     std::size_t                          row_tip_item_ = detail::NoIndex;
+    /// The entries as automation sees them, made by the first automation_children().
+    mutable std::vector<std::unique_ptr<Element>> automation_nodes_;
+
     /// The children/overflow flyout's list, a popup content element this control owns.
     std::unique_ptr<NavFlyoutList> flyout_list_;
     FlyoutKind                     flyout_kind_  = FlyoutKind::None;
@@ -1094,8 +1102,21 @@ private:
     // ---- automation providers ----
     inline void automation_providers(AutomationProviders& out) override
     {
-        out.value = this;
+        out.value     = this;
+        out.selection = this;
     }
+    // The selected entry, while the pane or the top bar shows it.
+    void                      selected_items(std::vector<Element*>& out) const override;
+    [[nodiscard]] inline bool can_select_multiple() const override
+    {
+        return false;
+    }
+    [[nodiscard]] inline bool selection_required() const override
+    {
+        return false;
+    }
+    // The node of entry `item`, or nullptr while it isn't shown.
+    [[nodiscard]] Element* automation_entry(std::size_t item, bool in_flyout) const;
     // The selected item's text ("Settings" for Settings), or empty with nothing selected.
     [[nodiscard]] inline std::string text_value() const override
     {

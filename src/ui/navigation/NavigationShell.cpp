@@ -22,6 +22,7 @@
 #include "winui/render/Text.hpp"
 #include "winui/ui/Accessibility.hpp"
 #include "winui/ui/Animation.hpp"
+#include "winui/ui/Automation.hpp"
 #include "winui/ui/Element.hpp"
 #include "winui/ui/VisualTree.hpp"
 #include "winui/ui/dialogs/ToolTip.hpp"
@@ -338,12 +339,269 @@ private:
 
 // ---- The children/overflow flyout's rows ----
 
+// An entry as automation sees it, or the overflow button: the pane, the top bar and the flyout
+// draw their rows themselves. It reads everything live through the shell.
+class NavItemAutomation final : public Element, private SelectionItemProvider, private InvokeProvider, private ExpandCollapseProvider
+{
+public:
+    NavItemAutomation(NavigationShellControl& shell, Element* list, std::size_t item, bool in_flyout) :
+        shell_(shell),
+        item_(item),
+        in_flyout_(in_flyout)
+    {
+        set_parent_of(*this, list);
+        set_hit_test_visible(false); // the shell handles the pointer
+    }
+
+    void place(const Rect& rect)
+    {
+        detail::LayoutAccess::set_bounds(*this, rect);
+    }
+
+    [[nodiscard]] AutomationRole automation_role() const override
+    {
+        if (overflow())
+        {
+            return AutomationRole::Button;
+        }
+        return header() ? AutomationRole::Text : AutomationRole::ListItem;
+    }
+
+protected:
+    [[nodiscard]] std::string automation_name_fallback() const override
+    {
+        return overflow() ? strings().navigation_shell.more : shell_.text_at(item_);
+    }
+    void automation_providers(AutomationProviders& out) override
+    {
+        if (overflow())
+        {
+            out.invoke          = this;
+            out.expand_collapse = this;
+            return;
+        }
+        if (!shell_.cursor_stop(item_))
+        {
+            return; // a header, or an entry that is gone
+        }
+        out.invoke = this;
+        if (shell_.selectable(item_))
+        {
+            out.selection_item = this;
+        }
+        if (group())
+        {
+            out.expand_collapse = this;
+        }
+    }
+    [[nodiscard]] Size measure_override(Size, const MeasureContext&) const override
+    {
+        return {};
+    }
+    void render_override(Renderer&, const RenderContext&) const override
+    {
+    }
+
+private:
+    [[nodiscard]] bool overflow() const
+    {
+        return item_ == NavigationShellControl::OverflowStop;
+    }
+    [[nodiscard]] bool header() const
+    {
+        const NavEntry* e = shell_.entry(item_);
+        return e != nullptr && e->kind == NavEntryKind::Header;
+    }
+    [[nodiscard]] bool group() const
+    {
+        const NavEntry* e = shell_.entry(item_);
+        return e != nullptr && !e->children.empty();
+    }
+    // A group whose children open in a flyout of their own.
+    [[nodiscard]] bool flyout_group() const
+    {
+        return !in_flyout_ && (shell_.top_mode() || (shell_.closed_compact() && shell_.depth_of(item_) == 0));
+    }
+    // Only a flyout the keyboard drives shows its cursor and reports it as the focus.
+    void drive_flyout()
+    {
+        if (shell_.flyout_open())
+        {
+            shell_.flyout_by_keyboard_ = shell_.is_focused();
+        }
+    }
+    void toggle_overflow()
+    {
+        if (shell_.flyout_kind_ == NavigationShellControl::FlyoutKind::Overflow)
+        {
+            shell_.close_flyout();
+        }
+        else
+        {
+            shell_.open_overflow_flyout();
+            drive_flyout();
+        }
+    }
+
+    [[nodiscard]] bool item_selected() const override
+    {
+        return shell_.selected_index_ == item_;
+    }
+    bool select_item() override
+    {
+        if (!shell_.is_enabled() || !shell_.selectable(item_))
+        {
+            return false;
+        }
+        shell_.set_selected_index(item_);
+        return true;
+    }
+    bool invoke() override
+    {
+        if (!shell_.is_enabled())
+        {
+            return false;
+        }
+        if (overflow())
+        {
+            toggle_overflow();
+            return true;
+        }
+        if (!shell_.cursor_stop(item_))
+        {
+            return false;
+        }
+        const ElementWatch watch{this};
+        shell_.invoke(item_, false, in_flyout_); // may replace the entries, and this with them
+        if (watch)
+        {
+            drive_flyout();
+        }
+        return true;
+    }
+    [[nodiscard]] bool expanded_state() const override
+    {
+        if (overflow())
+        {
+            return shell_.flyout_kind_ == NavigationShellControl::FlyoutKind::Overflow;
+        }
+        if (flyout_group())
+        {
+            return shell_.flyout_kind_ == NavigationShellControl::FlyoutKind::Children && shell_.flyout_group_ == item_;
+        }
+        return shell_.expanded(item_);
+    }
+    bool set_expanded_state(bool expanded) override
+    {
+        if (!shell_.is_enabled() || (!overflow() && !group()))
+        {
+            return false;
+        }
+        if (expanded_state() == expanded)
+        {
+            return true;
+        }
+        if (overflow())
+        {
+            toggle_overflow();
+        }
+        else if (!flyout_group())
+        {
+            shell_.set_expanded(item_, expanded);
+        }
+        else if (expanded)
+        {
+            shell_.open_children_flyout(item_);
+            drive_flyout();
+        }
+        else
+        {
+            shell_.close_flyout();
+        }
+        return true;
+    }
+
+    NavigationShellControl& shell_;
+    std::size_t             item_;
+    bool                    in_flyout_;
+};
+
+namespace
+{
+// Where `item`'s node is kept: the overflow button, Settings, then the entries by index.
+std::size_t automation_slot(std::size_t item, bool overflow)
+{
+    return overflow ? 0 : item == NavigationShellControl::Settings ? 1 : item + 2;
+}
+
+void drop_nodes(std::vector<std::unique_ptr<Element>>& nodes)
+{
+    for (std::unique_ptr<Element>& node : nodes)
+    {
+        detail::retire(std::move(node));
+    }
+    nodes.clear();
+}
+
+// The node of `item` in `nodes`, placed at `rect`. Nodes are kept until the entries change, so a
+// client can hold on to one.
+Element* automation_node(std::vector<std::unique_ptr<Element>>& nodes,
+                         NavigationShellControl&                shell,
+                         Element*                               list,
+                         std::size_t                            item,
+                         bool                                   overflow,
+                         const Rect&                            rect)
+{
+    const std::size_t slot = automation_slot(item, overflow);
+    if (nodes.size() <= slot)
+    {
+        nodes.resize(slot + 1);
+    }
+    if (!nodes[slot])
+    {
+        nodes[slot] = std::make_unique<NavItemAutomation>(shell, list, item, list != &shell);
+    }
+    static_cast<NavItemAutomation&>(*nodes[slot]).place(rect);
+    return nodes[slot].get();
+}
+} // namespace
+
 // Only a surface: every row is the owner's state, drawn and hit-tested through the owner.
 class NavFlyoutList final : public Element
 {
 public:
     explicit NavFlyoutList(NavigationShellControl& owner) : owner_(owner)
     {
+    }
+
+    [[nodiscard]] AutomationRole automation_role() const override
+    {
+        return AutomationRole::List;
+    }
+    void automation_children(std::vector<Element*>& out) const override
+    {
+        float y = bounds().y + 1.0f + NavigationShellFlyoutPadding;
+        for (const NavigationShellControl::Row& row : owner_.flyout_rows_)
+        {
+            const float     h = row_height(row);
+            const NavEntry* e = owner_.entry(row.item);
+            if (e != nullptr && e->kind != NavEntryKind::Separator)
+            {
+                out.push_back(
+                    automation_node(automation_nodes_,
+                                    owner_,
+                                    const_cast<NavFlyoutList*>(this), // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                                    row.item,
+                                    false,
+                                    Rect{bounds().x + 1.0f, y, std::max(0.0f, bounds().width - 2.0f), h}));
+            }
+            y += h;
+        }
+    }
+
+    [[nodiscard]] std::vector<std::unique_ptr<Element>>& automation_nodes() const
+    {
+        return automation_nodes_;
     }
 
     std::size_t hovered = detail::NoIndex; // row
@@ -360,7 +618,8 @@ private:
     [[nodiscard]] std::size_t row_at(Point p) const; // an item row under `p`, or detail::NoIndex
     [[nodiscard]] float natural_row_width(const NavigationShellControl::Row& row, const MeasureContext& context) const;
 
-    NavigationShellControl& owner_;
+    NavigationShellControl&                       owner_;
+    mutable std::vector<std::unique_ptr<Element>> automation_nodes_;
 
 protected:
     /// Rings the keyboard's row itself: it shows the ring while the shell keeps focus, so the
@@ -472,6 +731,12 @@ void NavigationShellControl::walk(std::vector<NavEntry>& entries, std::size_t de
 
 void NavigationShellControl::rebuild_rows()
 {
+    // A node stands for an index, which may be another entry's from here on.
+    drop_nodes(automation_nodes_);
+    if (flyout_list_)
+    {
+        drop_nodes(flyout_list_->automation_nodes());
+    }
     all_.clear();
     parent_of_.clear();
     depth_.clear();
@@ -2442,7 +2707,8 @@ void NavigationShellControl::move_flyout_cursor(int delta)
     {
         return;
     }
-    auto it = std::find(stops.begin(), stops.end(), flyout_cursor_);
+    flyout_by_keyboard_ = true;
+    auto it             = std::find(stops.begin(), stops.end(), flyout_cursor_);
     if (it == stops.end())
     {
         flyout_cursor_ = delta < 0 ? stops.back() : stops.front();
@@ -3113,6 +3379,12 @@ void NavigationShellControl::collect_live(std::vector<Element*>& out)
 
 void NavigationShellControl::automation_children(std::vector<Element*>& out) const
 {
+    // A later sibling counts as drawn on top, and an overlaying pane covers the content.
+    const bool covered = light_dismissible();
+    if (Element* content = active_content(); covered && content != nullptr)
+    {
+        out.push_back(content);
+    }
     for (Element* el : {static_cast<Element*>(back_tip_.get()), static_cast<Element*>(toggle_tip_.get())})
     {
         if (el->bounds().width > 0.0f)
@@ -3120,16 +3392,85 @@ void NavigationShellControl::automation_children(std::vector<Element*>& out) con
             out.push_back(el);
         }
     }
-    for (Element* el :
-         {auto_suggest_box_.get(), pane_header_.get(), pane_custom_content_.get(), pane_footer_.get(), active_content()})
+    const auto add = [&out](Element* el)
     {
         if (el != nullptr)
         {
             out.push_back(el);
         }
+    };
+    add(auto_suggest_box_.get());
+    add(pane_header_.get());
+    add(pane_custom_content_.get());
+
+    auto*      self     = const_cast<NavigationShellControl*>(this); // NOLINT(cppcoreguidelines-pro-type-const-cast)
+    const auto add_item = [&](std::size_t item, const Rect& rect)
+    {
+        const NavEntry* e = entry(item);
+        if (e == nullptr || e->kind != NavEntryKind::Separator)
+        {
+            out.push_back(automation_node(automation_nodes_, *self, self, item, item == OverflowStop, rect));
+        }
+    };
+    if (top_mode())
+    {
+        for (const TopSlot& slot : top_slots_)
+        {
+            add_item(slot.item == detail::NoIndex ? OverflowStop : slot.item, slot.rect);
+        }
+    }
+    else if (pane_live())
+    {
+        const bool compact  = closed_compact();
+        const auto add_rows = [&](const std::vector<Row>& rows, const Rect& viewport, float offset)
+        {
+            float y = viewport.y - offset;
+            for (const Row& row : rows)
+            {
+                const float h = row_height(row, compact);
+                if (h > 0.0f)
+                {
+                    const bool shown = y + h > viewport.y && y < viewport.bottom();
+                    add_item(row.item, shown ? inset_item_row(Rect{viewport.x, y, viewport.width, h}) : Rect{}); // scrolled away
+                }
+                y += h;
+            }
+        };
+        add_rows(menu_rows_, menu_viewport_, pane_scroll_offset_);
+        add_rows(footer_rows_, footer_viewport_, footer_scroll_offset_);
+    }
+
+    add(pane_footer_.get());
+    add(covered ? nullptr : active_content());
+}
+
+Element* NavigationShellControl::automation_focus() const
+{
+    const bool in_flyout = flyout_open() && flyout_by_keyboard_;
+    return automation_entry(in_flyout ? flyout_cursor_ : cursor_index_, in_flyout);
+}
+
+void NavigationShellControl::selected_items(std::vector<Element*>& out) const
+{
+    if (Element* entry = automation_entry(selected_index_, false); entry != nullptr)
+    {
+        out.push_back(entry);
     }
 }
 
+Element* NavigationShellControl::automation_entry(std::size_t item, bool in_flyout) const
+{
+    const Element*        list = in_flyout ? static_cast<const Element*>(flyout_list_.get()) : this;
+    std::vector<Element*> shown;
+    list->automation_children(shown);
+    const auto&       nodes = in_flyout ? flyout_list_->automation_nodes() : automation_nodes_;
+    const std::size_t slot  = automation_slot(item, item == OverflowStop);
+    if (item == detail::NoIndex || slot >= nodes.size() || std::ranges::find(shown, nodes[slot].get()) == shown.end())
+    {
+        return nullptr;
+    }
+    return nodes[slot].get();
+}
 
 // ---- render ----
 
