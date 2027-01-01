@@ -7,6 +7,8 @@
 #include "winui/testing/HeadlessUI.hpp"
 #include "winui/testing/TestRenderer.hpp"
 #include "winui/testing/WindowSeams.hpp"
+#include "winui/ui/Automation.hpp"
+#include "winui/ui/Element.hpp"
 #include "winui/ui/datetime/TimePicker.hpp"
 #include "winui/ui/spec/Control.hpp"
 #include "winui/ui/spec/Spec.hpp"
@@ -89,6 +91,31 @@ TEST_CASE("The flyout picks hour, minute and AM or PM", "[time-picker][flyout]")
     press(Key::ArrowDown); // PM
     press(Key::Enter);
     CHECK(time.get() == 22h + 30min);
+}
+
+TEST_CASE("A column too short to fill the flyout still scrolls", "[time-picker][flyout][automation]")
+{
+    RegionalDateGuard   guard;
+    HeadlessUI          ui;
+    Control<TimePicker> picker;
+    ui.window().set_theme(ThemeRequest{.variant = ThemeVariant::Fluent2, .animations = AnimationPreference::Off});
+    ui.window().set_content(TimePicker{.selected_time = 9h, .control = picker});
+    ui.layout({600.0f, 700.0f});
+    REQUIRE(picker->focus());
+    seams(ui.window()).handle_key(key(Key::Enter));
+    ui.layout({600.0f, 700.0f});
+    for (int i = 0; i < 2; ++i)
+    {
+        seams(ui.window()).handle_key(key(Key::ArrowRight));
+    }
+    ui.layout({600.0f, 700.0f});
+
+    Element* column = ui.window().focused(); // AM or PM
+    REQUIRE(column != nullptr);
+    REQUIRE(automation_providers(*column).scroll != nullptr);
+    const std::optional<Element::ScrollInfo> info = column->scroll_info();
+    REQUIRE(info);
+    CHECK(info->extent.height == info->viewport.height + 40.0f);
 }
 
 TEST_CASE("The flyout's columns slide to the new value while animations run", "[time-picker][flyout][animation]")

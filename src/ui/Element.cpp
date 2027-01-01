@@ -740,6 +740,61 @@ std::optional<Matrix> children_to_parent(Point o, Point x, Point y)
 }
 } // namespace
 
+Rect drawn_bounds(const Element& element)
+{
+    // A popup's content hangs from its owner in the tree, but is drawn straight into the window.
+    const auto popup_content = [](const Element& e)
+    {
+        for (const Element* above = e.parent(); above != nullptr; above = above->parent())
+        {
+            if (const PopupRequest* popup = TreeAccess::popup_request(*above); popup != nullptr && popup->content == &e)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const Rect           b = element.bounds();
+    std::array<Point, 4> corners{Point{b.left(), b.top()},
+                                 Point{b.right(), b.top()},
+                                 Point{b.left(), b.bottom()},
+                                 Point{b.right(), b.bottom()}};
+    bool                 moved = false;
+    const auto           apply = [&](const Matrix& m)
+    {
+        moved = true;
+        for (Point& corner : corners)
+        {
+            corner = m.apply(corner);
+        }
+    };
+    for (const Element* e = &element; e != nullptr; e = e->parent())
+    {
+        if (const Matrix m = e->visual_transform(); !m.is_identity())
+        {
+            apply(m);
+        }
+        const Element* parent = e->parent();
+        if (parent == nullptr || popup_content(*e))
+        {
+            break;
+        }
+        if (const std::optional<Matrix> m = children_to_parent(TreeAccess::map_to_children(*parent, Point{0.0f, 0.0f}),
+                                                               TreeAccess::map_to_children(*parent, Point{1.0f, 0.0f}),
+                                                               TreeAccess::map_to_children(*parent, Point{0.0f, 1.0f})))
+        {
+            apply(*m);
+        }
+    }
+    if (!moved)
+    {
+        return b;
+    }
+    const auto [left, right] = std::minmax({corners[0].x, corners[1].x, corners[2].x, corners[3].x});
+    const auto [top, bottom] = std::minmax({corners[0].y, corners[1].y, corners[2].y, corners[3].y});
+    return Rect{left, top, right - left, bottom - top};
+}
+
 FocusRingPass::FocusRingPass() noexcept : outer_(active_focus_ring_pass())
 {
     active_focus_ring_pass() = this;
