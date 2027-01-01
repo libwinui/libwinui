@@ -247,3 +247,52 @@ TEST_CASE("A row added next to the focused one is reported as a structure change
     REQUIRE(w.events.structure.size() == before + 1);
     CHECK(w.events.structure.back() == raw);
 }
+
+TEST_CASE("A table's cell stays the same node while its row is in view", "[automation][data-grid]")
+{
+    auto grid = std::make_unique<TableViewControl>();
+    grid->set_columns({{.header = "Name", .width = 100.0f}, {.header = "Year", .width = 80.0f}});
+    std::vector<std::vector<std::string>> rows;
+    for (int i = 0; i < 40; ++i)
+    {
+        rows.push_back({"Row " + std::to_string(i), std::to_string(1900 + i)});
+    }
+    grid->set_rows(rows);
+    auto*        raw = grid.get();
+    EventsWindow w{std::move(grid)};
+
+    const auto cell_at = [&](std::size_t row, std::size_t column)
+    { return automation_providers(*raw).grid->grid_item(row, column); };
+    ElementWatch first{cell_at(0, 1)};
+    ElementWatch cell{cell_at(3, 1)};
+    REQUIRE(first);
+    REQUIRE(cell);
+    const Rect before = cell.get()->bounds();
+
+    raw->set_column_width(0, 130.0f);
+    w.relayout();
+    REQUIRE(cell);
+    CHECK(cell.get() == cell_at(3, 1));
+    CHECK(cell.get()->automation_name() == "1903");
+    CHECK(cell.get()->bounds().x == before.x + 30.0f);
+    CHECK(automation_parent(*cell.get())->automation_role() == AutomationRole::DataItem);
+
+    const float row_height = before.height;
+    seams(w.window).handle_pointer(
+        {.position = before.center(), .action = PointerAction::Wheel, .wheel_delta = 2.0f * row_height});
+    w.relayout();
+    REQUIRE(cell);
+    CHECK(cell.get() == cell_at(3, 1));
+    CHECK(cell.get()->bounds().y == before.y - 2.0f * row_height);
+    CHECK_FALSE(first); // scrolled out of view
+
+    (void)raw->sort_by_column(1, TableViewSortDirection::Descending); // another row stands there now
+    w.relayout();
+    CHECK_FALSE(cell);
+
+    ElementWatch top{cell_at(3, 1)};
+    REQUIRE(top);
+    raw->set_columns({{.header = "Year", .width = 100.0f}, {.header = "Name", .width = 80.0f}});
+    w.relayout();
+    CHECK_FALSE(top);
+}

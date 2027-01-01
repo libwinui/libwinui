@@ -688,6 +688,37 @@ public:
             }
         }
     }
+    // Takes the cells' nodes of the row this one replaces, so a client keeps the cell it reads
+    // across a layout or a scroll step.
+    void take_cell_automation(TableViewRow& before)
+    {
+        if (header() || before.cell_automation_.size() != owner_->columns_.size() || before.cell_row_ != row())
+        {
+            return;
+        }
+        cell_row_        = before.cell_row_;
+        cell_automation_ = std::move(before.cell_automation_);
+        for (std::size_t c = 0; c < cell_automation_.size(); ++c)
+        {
+            set_parent_of(*cell_automation_[c], this);
+            cell_automation_[c]->place(cell_automation_rect(c));
+        }
+    }
+    void drop_cell_automation()
+    {
+        for (std::unique_ptr<TableViewCellAutomation>& cell : cell_automation_)
+        {
+            detail::retire(std::move(cell));
+        }
+        cell_automation_.clear();
+    }
+    [[nodiscard]] Rect cell_automation_rect(std::size_t column) const
+    {
+        return Rect{bounds().left() + owner_->column_left(column),
+                    bounds().top(),
+                    owner_->column_actual_width(column),
+                    bounds().height};
+    }
     // The node of cell `column`, built with the rest of the row's on first use.
     [[nodiscard]] TableViewCellAutomation* cell_automation(std::size_t column) const
     {
@@ -695,15 +726,12 @@ public:
         if (cell_automation_.size() != count)
         {
             cell_automation_.clear();
+            cell_row_  = row();
             auto* self = const_cast<TableViewRow*>(this); // NOLINT(cppcoreguidelines-pro-type-const-cast): a cache
             for (std::size_t c = 0; c < count; ++c)
             {
                 cell_automation_.push_back(std::make_unique<TableViewCellAutomation>(owner_, self, position_, c));
-                cell_automation_.back()->place(
-                    Rect{bounds().left() + owner_->column_left(c),
-                         bounds().top(),
-                         owner_->column_actual_width(c),
-                         bounds().height});
+                cell_automation_.back()->place(cell_automation_rect(c));
             }
         }
         return column < cell_automation_.size() ? cell_automation_[column].get() : nullptr;
@@ -1365,6 +1393,7 @@ private:
     mutable std::size_t measured_group_ = detail::NoIndex;
     // The cells' automation nodes, built when a client first walks this row.
     mutable std::vector<std::unique_ptr<TableViewCellAutomation>> cell_automation_;
+    mutable std::size_t                                           cell_row_ = detail::NoIndex; // the row they read
 };
 
 TableViewControl::TableViewControl() : list_(std::make_unique<VirtualListControl>())
@@ -1376,6 +1405,8 @@ TableViewControl::TableViewControl() : list_(std::make_unique<VirtualListControl
     list_->set_accessibility(Accessibility{.decorative = true});
     list_->set_item_factory(
         [this](std::size_t i) -> std::unique_ptr<Element> { return std::make_unique<TableViewRow>(this, i); });
+    list_->row_rebuilt_ = [](Element& before, Element& after)
+    { static_cast<TableViewRow&>(after).take_cell_automation(static_cast<TableViewRow&>(before)); };
     list_->set_item_height(row_height_);
 }
 
@@ -1386,6 +1417,10 @@ TableViewControl::~TableViewControl() = default;
 void TableViewControl::set_columns(std::vector<TableViewColumn> columns)
 {
     (void)close_edit(false);
+    for (const std::unique_ptr<Element>& row : list_->items_)
+    {
+        static_cast<TableViewRow&>(*row).drop_cell_automation(); // a cell is another column's now
+    }
     columns_ = std::move(columns);
     column_order_.resize(columns_.size());
     std::iota(column_order_.begin(), column_order_.end(), std::size_t{0});

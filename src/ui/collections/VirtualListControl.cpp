@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include <cmath>
 #include <cstddef>
@@ -98,19 +99,44 @@ std::size_t VirtualListControl::index_at(float y) const
 
 void VirtualListControl::reflow()
 {
+    // A row's own click handler can land here (a group header collapsing reflows the list), so the
+    // old rows are retired rather than destroyed while that handler is still on the stack.
+    const auto retire_all = [](std::vector<std::unique_ptr<Element>>& rows)
+    {
+        for (std::unique_ptr<Element>& row : rows)
+        {
+            detail::retire(std::move(row));
+        }
+        rows.clear();
+    };
+    if (!row_rebuilt_)
+    {
+        retire_all(items_);
+        build_rows();
+        return;
+    }
+    std::vector<std::unique_ptr<Element>> before       = std::exchange(items_, {});
+    const std::size_t                     before_first = first_visible_index_;
+    build_rows();
+    for (std::size_t i = 0; i < items_.size(); ++i)
+    {
+        const std::size_t index = first_visible_index_ + i;
+        if (index >= before_first && index - before_first < before.size())
+        {
+            row_rebuilt_(*before[index - before_first], *items_[i]);
+        }
+    }
+    retire_all(before);
+}
+
+void VirtualListControl::build_rows()
+{
     const Rect  viewport        = viewport_rect();
     const float total_height    = content_height();
     const float viewport_height = viewport.height;
     const float max_offset      = std::max(0.0f, total_height - viewport_height);
     scroll_offset_              = std::clamp(scroll_offset_, 0.0f, max_offset);
 
-    // A row's own click handler can land here (a group header collapsing reflows the list), so the
-    // old rows are retired rather than destroyed while that handler is still on the stack.
-    for (std::unique_ptr<Element>& item : items_)
-    {
-        detail::retire(std::move(item));
-    }
-    items_.clear();
     ++generation_;
     first_visible_index_ = 0;
 
