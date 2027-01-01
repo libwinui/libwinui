@@ -96,7 +96,6 @@ void ControlDescription::render(Renderer& renderer, const Theme& theme, bool ena
     {
         return;
     }
-    // The description presenter's foreground is the page's medium text brush; an error is critical.
     TextStyle s = ControlHeader::style(theme);
     if (!enabled)
     {
@@ -104,7 +103,7 @@ void ControlDescription::render(Renderer& renderer, const Theme& theme, bool ena
     }
     const Color color = !enabled      ? theme.colors().text_disabled
                         : has_error() ? theme.colors().critical
-                                      : theme.palette.text_fill_secondary;
+                                      : theme.colors().text_secondary;
     renderer.draw_text(shown(), rect_, color, s);
 }
 

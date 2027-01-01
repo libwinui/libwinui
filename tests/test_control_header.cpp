@@ -17,6 +17,7 @@
 #include "winui/ui/text/RichEditBox.hpp"
 #include "winui/ui/text/TextBox.hpp"
 #include "winui/ui/themes/Theme.hpp"
+#include "winui/ui/themes/ThemeSource.hpp"
 
 #include <functional>
 #include <memory>
@@ -262,6 +263,44 @@ TEST_CASE("Every text input stacks its description under itself", "[header][desc
 
         c.set_description(*described, "");
         CHECK_THAT(described->measure({300.0f, Unbounded}, measurer, theme).height, WithinAbs(bare.height, 1e-3));
+    }
+}
+
+TEST_CASE("A description has the theme's secondary text color in every look", "[header][description][theme]")
+{
+    HeadlessTextMeasurer measurer;
+    for (const ThemeVariant variant :
+         {ThemeVariant::Fluent2,
+          ThemeVariant::Fluent,
+          ThemeVariant::Mdl2,
+          ThemeVariant::Metro,
+          ThemeVariant::Aero,
+          ThemeVariant::Luna,
+          ThemeVariant::Windows9x,
+          ThemeVariant::Windows3x,
+          ThemeVariant::Windows1x})
+    {
+        for (const ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast})
+        {
+            CAPTURE(static_cast<int>(variant), static_cast<int>(mode));
+            const Theme    theme = resolve_theme(ThemeRequest{.mode = mode, .variant = variant}, OsThemeSnapshot{});
+            TextBoxControl box;
+            box.set_description("Help");
+            (void)box.measure({300.0f, Unbounded}, measurer, theme);
+            box.arrange({0.0f, 0.0f, 300.0f, 80.0f});
+            TestRenderer r;
+            box.render(r, RenderContext{theme});
+            const DrawTextRun* help = nullptr;
+            for (const RenderCommand& c : r.commands)
+            {
+                if (const auto* t = std::get_if<DrawTextRun>(&c); t != nullptr && t->text == "Help")
+                {
+                    help = t;
+                }
+            }
+            REQUIRE(help != nullptr);
+            CHECK(help->color == theme.colors().text_secondary);
+        }
     }
 }
 
