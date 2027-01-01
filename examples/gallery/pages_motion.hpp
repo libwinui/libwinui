@@ -47,10 +47,10 @@ inline ui::Color system_accent(const ui::Theme& t)
 {
     return t.accent_ramp.base;
 }
-// The theme's flyout background.
+// The flyout background, where page text reads on it.
 inline ui::Color flyout_background(const ui::Theme& t)
 {
-    return t.surfaces.menu;
+    return has_fluent_palette(t) ? t.surfaces.menu : sample_box_fill(t);
 }
 // The mid gray of the motion samples, the same in every theme.
 inline ui::Color chrome_gray(const ui::Theme&)
