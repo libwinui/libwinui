@@ -114,7 +114,7 @@ The [first tutorial](https://libwinui.com/tutorials/basics/01-first-window/) tak
 
 ## Status
 
-libwinui is at version 0.1.0 and runs on Windows only. The platform-independent core (layout,
+libwinui is at version 0.2.0 and runs on Windows only. The platform-independent core (layout,
 input, rendering to a command stream, the headless host) builds and passes its tests on other
 systems, but there is no Linux or macOS backend yet.
 

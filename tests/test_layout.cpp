@@ -82,5 +82,5 @@ TEST_CASE("Input hit-testing uses laid-out bounds", "[layout][headless]")
 
 TEST_CASE("version_string is reported", "[core]")
 {
-    REQUIRE(std::string{version_string()} == "0.1.0");
+    REQUIRE(std::string{version_string()} == "0.2.0");
 }

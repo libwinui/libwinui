@@ -8,7 +8,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND CMAKE_VERSION VERSION_
 endif()
 
 project(libwinui
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "A native, data-oriented, testable Windows UI framework (vertical slice 1)"
     LANGUAGES CXX)
 

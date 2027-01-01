@@ -111,8 +111,8 @@ Every public string is UTF-8. With MSVC the library adds `/utf-8` as a public co
 `cmake --install build --config Debug` and `--config Release` can share one prefix: every library gets a `d` postfix in Debug (`winuid.lib`, `winui_testingd.lib`), so the two installs never overwrite each other. The package config under `lib/cmake/winui/` picks the right one per configuration:
 
 ```cmake
-find_package(winui 0.1.0 EXACT CONFIG REQUIRED)                       # winui::winui, winui::main, winui::headers, winui::headers_main
-find_package(winui 0.1.0 EXACT CONFIG REQUIRED COMPONENTS testing)    # adds winui::testing, winui::testing_headers
+find_package(winui 0.2.0 EXACT CONFIG REQUIRED)                       # winui::winui, winui::main, winui::headers, winui::headers_main
+find_package(winui 0.2.0 EXACT CONFIG REQUIRED COMPONENTS testing)    # adds winui::testing, winui::testing_headers
 ```
 
 A build with the modules installs their interface sources under `include/winui/modules/` next to the module libraries. A build without them has no `winui::winui`, `winui::main` and `winui::testing`.
