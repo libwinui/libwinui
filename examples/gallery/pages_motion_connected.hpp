@@ -28,7 +28,7 @@ using Item = CustomDataObject;
 // The acrylic's fallback color, a Border's background being a color.
 inline ui::Color acrylic_fill(const ui::Theme& t)
 {
-    return has_fluent_palette(t) ? t.palette.acrylic_fallback_default : t.surfaces.menu;
+    return has_fluent_palette(t) ? t.palette.acrylic_fallback_default : sample_box_fill(t);
 }
 
 struct ConnectedState

@@ -350,11 +350,11 @@ protected:
         switch (style_)
         {
             case BoxStyle::Card:
-                fill   = fluent ? p.card_background_secondary : theme.colors().field;
+                fill   = fluent ? p.card_background_secondary : sample_box_fill(theme);
                 stroke = fluent ? p.card_stroke_default : theme.surfaces.field_border;
                 break;
             case BoxStyle::Surface:
-                fill   = fluent ? p.card_background_default : theme.colors().field;
+                fill   = fluent ? p.card_background_default : sample_box_fill(theme);
                 stroke = fluent ? p.card_stroke_default : theme.surfaces.field_border;
                 break;
             case BoxStyle::Control:
@@ -367,7 +367,7 @@ protected:
                 stroke = fluent ? p.card_stroke_default : theme.surfaces.field_border;
                 break;
             case BoxStyle::Subtle:
-                fill = fluent ? p.subtle_fill_tertiary : theme.colors().field;
+                fill = fluent ? p.subtle_fill_tertiary : sample_box_fill(theme);
                 break;
         }
         const float edge = style_ == BoxStyle::Subtle ? 0.0f : 1.0f;

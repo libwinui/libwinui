@@ -13,6 +13,7 @@
 #include "winui/ui/panes/SidePane.hpp"
 #include "winui/ui/themes/Palette.hpp"
 #include "winui/ui/themes/Theme.hpp"
+#include "winui/ui/themes/ThemeSource.hpp"
 
 #include <memory>
 #include <optional>
@@ -22,6 +23,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <cmath>
 
 using namespace std::chrono_literals;
 
@@ -355,4 +357,43 @@ TEST_CASE("The pane's color reaches the pane's edges around the margin of what i
     }
     REQUIRE(filled);
     CHECK(*filled == ui::Rect{0.0f, 0.0f, 200.0f, 300.0f});
+}
+
+TEST_CASE("The page's text reads on the pane in every look", "[split-view][render][theme]")
+{
+    const auto luminance = [](const Color& c) { return 0.299f * c.r + 0.587f * c.g + 0.114f * c.b; };
+    for (const ThemeVariant variant :
+         {ThemeVariant::Fluent2,
+          ThemeVariant::Fluent,
+          ThemeVariant::Mdl2,
+          ThemeVariant::Metro,
+          ThemeVariant::Aero,
+          ThemeVariant::Luna,
+          ThemeVariant::Windows9x,
+          ThemeVariant::Windows3x,
+          ThemeVariant::Windows1x})
+    {
+        for (const ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast})
+        {
+            CAPTURE(static_cast<int>(variant), static_cast<int>(mode));
+            const Theme theme = resolve_theme(ThemeRequest{.mode = mode, .variant = variant}, OsThemeSnapshot{});
+            SplitWindow w;
+            w.split->set_display_mode(SidePaneDisplayMode::CompactOverlay);
+            w.relayout();
+            TestRenderer r;
+            w.split->render(r, theme);
+            const Rect   pane = w.split->visible_pane_bounds();
+            const Color* fill = nullptr;
+            for (const RenderCommand& c : r.commands)
+            {
+                if (const auto* f = std::get_if<FillRoundedRect>(&c); f != nullptr && f->bounds == pane)
+                {
+                    fill = &f->color;
+                    break;
+                }
+            }
+            REQUIRE(fill != nullptr);
+            CHECK(std::abs(luminance(*fill) - luminance(theme.colors().text)) > 0.4f);
+        }
+    }
 }

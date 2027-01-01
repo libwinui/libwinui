@@ -52,9 +52,11 @@ ui::Spec options_panel(float width, ui::SpecList children, float spacing = 8.0f)
 }
 
 // The theme resources the samples fill and stroke with, as a ui::ThemeColor reads them.
-ui::Color chrome_faint(const ui::Theme& t) // the split pane's light chrome
+ui::Color chrome_faint(const ui::Theme& t) // a light chrome gray
 {
-    return t.surfaces.split_view_pane.value_or(t.dark ? ui::Color::from_argb(0xFF171717) : ui::Color::from_argb(0xFFF2F2F2));
+    return t.high_contrast ? t.colors().background
+           : t.dark        ? ui::Color::from_argb(0xFF171717)
+                           : ui::Color::from_argb(0xFFF2F2F2);
 }
 ui::Color chrome_mid(const ui::Theme& t) // a medium chrome gray
 {

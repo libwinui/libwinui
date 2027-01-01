@@ -24,7 +24,7 @@ namespace
 {
 ui::Color card_background(const ui::Theme& t)
 {
-    return has_fluent_palette(t) ? t.palette.card_background_default : t.colors().field;
+    return has_fluent_palette(t) ? t.palette.card_background_default : sample_box_fill(t);
 }
 ui::Color smoke(const ui::Theme& t)
 {

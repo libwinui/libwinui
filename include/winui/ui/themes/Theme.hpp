@@ -258,9 +258,9 @@ LIBWINUI_EXPORT struct Surfaces
     /// one flat face of every earlier era's dialog.
     std::optional<Color> dialog_top_overlay;
     std::optional<Color> dialog_separator;
-    /// SidePane's default pane background: `#F2F2F2` in light, `#171717` in dark, and the window
-    /// color in high contrast. `nullopt` is `menu`, the era's chrome face, for eras that predate
-    /// the control.
+    /// SidePane's default pane background: `#F2F2F2` in light, `#171717` in dark, the page
+    /// background in Windows 8, and the window color in high contrast. `nullopt` is `menu`, the
+    /// era's chrome face, for the other eras that predate the control.
     std::optional<Color> split_view_pane;
     /// NavigationShell's content area fill and the border around it. `nullopt` draws neither,
     /// and the page shows through, as in every earlier era.

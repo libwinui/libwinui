@@ -3503,7 +3503,12 @@ void NavigationShellControl::render_left_pane(Renderer& renderer, const Theme& t
         }
         else
         {
-            renderer.fill_rounded_rect(shape, radius, theme.surfaces.menu);
+            // The rows are in the page's text color, which the menu face need not go with.
+            renderer.fill_rounded_rect(shape,
+                                       radius,
+                                       detail::controls(theme).list_item_subtle_selection
+                                           ? theme.surfaces.menu
+                                           : theme.surfaces.split_view_pane.value_or(theme.surfaces.menu));
         }
         stroke_rounded_rect_inside(renderer, shape, radius, theme.colors().divider, 1.0f);
         renderer.pop_clip();

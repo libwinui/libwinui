@@ -97,9 +97,11 @@ Theme Theme::metro(const MetroPalette& palette, bool dark)
     theme.surfaces.menu_highlight      = palette.menu_highlight;
     theme.surfaces.menu_highlight_text = palette.menu_highlight_text;
     // The light theme's flyout border. field_border is white here.
-    theme.surfaces.menu_border  = Color::from_argb(0xFF000000);
-    theme.surfaces.tooltip      = palette.tooltip_background;
-    theme.surfaces.tooltip_text = palette.tooltip_text;
+    theme.surfaces.menu_border = Color::from_argb(0xFF000000);
+    // A pane holds page content in the page's text color, which the white menu would hide in dark.
+    theme.surfaces.split_view_pane = palette.page_background;
+    theme.surfaces.tooltip         = palette.tooltip_background;
+    theme.surfaces.tooltip_text    = palette.tooltip_text;
     // A 2 px border, then a padding of 10,6,10,7 inside it.
     theme.surfaces.tooltip_border   = palette.tooltip_border;
     controls.tooltip_padding        = Edges{.left = 12.0f, .top = 8.0f, .right = 12.0f, .bottom = 9.0f};

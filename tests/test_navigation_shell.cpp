@@ -856,6 +856,63 @@ TEST_CASE("Aero's pane is a pale-blue surface with navy links, not black rows on
     CHECK(navy);
 }
 
+TEST_CASE("The rows read on an overlaying pane in every look", "[navigation-view][theme]")
+{
+    const auto luminance = [](const Color& c) { return 0.299f * c.r + 0.587f * c.g + 0.114f * c.b; };
+    // Aero draws a gradient there, with a text color of its own.
+    for (const ThemeVariant variant :
+         {ThemeVariant::Fluent2,
+          ThemeVariant::Fluent,
+          ThemeVariant::Mdl2,
+          ThemeVariant::Metro,
+          ThemeVariant::Luna,
+          ThemeVariant::Windows9x,
+          ThemeVariant::Windows3x,
+          ThemeVariant::Windows1x})
+    {
+        for (const ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast})
+        {
+            CAPTURE(static_cast<int>(variant), static_cast<int>(mode));
+            const Theme theme = resolve_theme(ThemeRequest{.mode = mode, .variant = variant}, OsThemeSnapshot{});
+
+            NavigationShellControl nav;
+            plain(nav);
+            nav.set_pane_display_mode(NavigationShellPaneDisplayMode::LeftCompact);
+            std::vector<NavEntry> items;
+            items.emplace_back("Toolbar");
+            items.emplace_back("Menu");
+            nav.set_items(std::move(items));
+            nav.set_selected_index(0);
+            nav.arrange(Rect{0.0f, 0.0f, 600.0f, 300.0f}); // closes the pane in this mode
+            nav.set_pane_open(true);
+            nav.arrange(Rect{0.0f, 0.0f, 600.0f, 300.0f});
+
+            TestRenderer renderer;
+            nav.render(renderer, theme);
+
+            const Rect   pane = nav.pane_bounds();
+            const Color* fill = nullptr;
+            const Color* text = nullptr;
+            for (const RenderCommand& c : renderer.commands)
+            {
+                // The pane runs past the clip by its corner radius on the left.
+                const auto* f = std::get_if<FillRoundedRect>(&c);
+                if (fill == nullptr && f != nullptr && f->bounds.height == pane.height && f->bounds.right() == pane.right())
+                {
+                    fill = &f->color;
+                }
+                if (const auto* run = std::get_if<DrawTextRun>(&c); run != nullptr && run->text == "Menu")
+                {
+                    text = &run->color;
+                }
+            }
+            REQUIRE(fill != nullptr);
+            REQUIRE(text != nullptr);
+            CHECK(std::abs(luminance(*fill) - luminance(*text)) > 0.4f);
+        }
+    }
+}
+
 TEST_CASE("A theme that names no pane surface keeps a transparent pane and colors.text rows", "[navigation-view][theme]")
 {
     // `nav_pane` is Aero's alone. Fluent leaves the pane transparent because on Windows 11 the Mica

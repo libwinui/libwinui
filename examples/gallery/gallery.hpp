@@ -120,6 +120,13 @@ inline bool has_fluent_palette(const ui::Theme& t)
     return (t.variant == ui::ThemeVariant::Fluent2 || t.variant == ui::ThemeVariant::Fluent) && !t.high_contrast;
 }
 
+// The fill of a sample box with page text in it outside the Fluent looks: the text field color, or
+// the page's own where the field is a white box on a dark page.
+inline ui::Color sample_box_fill(const ui::Theme& t)
+{
+    return t.colors().field_text == t.colors().text ? t.colors().field : t.colors().background;
+}
+
 // Holds a page's state exactly as long as the page is on screen. The state is destroyed
 // after the subtree, so no control built from it ever holds a dangling reference.
 template <typename State>
