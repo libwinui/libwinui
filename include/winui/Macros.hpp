@@ -11,7 +11,7 @@
 /// Major version of the headers being compiled against, for the preprocessor.
 #define LIBWINUI_VERSION_MAJOR 0
 /// Minor version of the headers being compiled against, for the preprocessor.
-#define LIBWINUI_VERSION_MINOR 1
+#define LIBWINUI_VERSION_MINOR 2
 /// Patch version of the headers being compiled against, for the preprocessor.
 #define LIBWINUI_VERSION_PATCH 0
 
