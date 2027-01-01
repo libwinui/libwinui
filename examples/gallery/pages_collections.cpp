@@ -181,7 +181,11 @@ std::unique_ptr<ui::Element> with_background(ui::Spec view, ui::ThemeColor backg
 }
 
 // The samples' photos: sample_photo() at a size and stretch.
-ui::Spec photo(std::size_t index, float width, float height, ui::Stretch stretch, ui::Alignment v = ui::Alignment::Stretch)
+ui::Spec photo(std::size_t          index,
+               std::optional<float> width,
+               float                height,
+               ui::Stretch          stretch,
+               ui::Alignment        v = ui::Alignment::Stretch)
 {
     return ui::Image{.source             = ui::ImageSource{sample_photo(index)},
                      .stretch            = stretch,
@@ -319,7 +323,7 @@ ui::Spec image_text_template(const CustomDataObject& o)
             {
                 ui::Cell{.row     = 0,
                          .column  = 0,
-                         .content = photo(o.image, 0.0f, 100.0f, ui::Stretch::Fill, ui::Alignment::Leading)},
+                         .content = photo(o.image, std::nullopt, 100.0f, ui::Stretch::Fill, ui::Alignment::Leading)},
                 ui::Cell{.row     = 0,
                          .column  = 1,
                          .content = ui::VerticalStack{.margin  = ui::Edges{.left = 8.0f, .bottom = 8.0f},
@@ -342,8 +346,9 @@ ui::Spec text_template(const CustomDataObject& o)
 }
 
 // The image overlay template (and the TileView layout cards' overlay templates): the photo, and a
-// 40-tall strip at its foot in text_60() at 0.75 with the title and likes in page_100().
-ui::Spec overlay_template(const CustomDataObject& o, float width, float min_image_width = 0.0f)
+// 40-tall strip at its foot in text_60() at 0.75 with the title and likes in page_100(). In a lined
+// layout `line_height` is what gives the photo its width.
+ui::Spec overlay_template(const CustomDataObject& o, std::optional<float> width, std::optional<float> line_height = std::nullopt)
 {
     auto strip = std::make_unique<ui::StackControl>(ui::Orientation::Vertical);
     strip->set_background(text_60);
@@ -358,6 +363,7 @@ ui::Spec overlay_template(const CustomDataObject& o, float width, float min_imag
                         .foreground = page_100,
                         .margin     = ui::Edges{.left = 5.0f, .right = 5.0f, .bottom = 1.0f}});
     return ui::Grid{
+        .rows  = {line_height ? ui::GridLength::dip(*line_height) : ui::GridLength::fraction(1.0f)},
         .width = width,
         .content =
             {
@@ -365,7 +371,7 @@ ui::Spec overlay_template(const CustomDataObject& o, float width, float min_imag
                          .column  = 0,
                          .content = ui::Image{.source               = ui::ImageSource{sample_photo(o.image)},
                                               .stretch              = ui::Stretch::UniformToFill,
-                                              .min_width            = min_image_width,
+                                              .min_width            = line_height ? 70.0f : 0.0f,
                                               .horizontal_alignment = ui::Alignment::Center,
                                               .vertical_alignment   = ui::Alignment::Center}},
                 ui::Cell{.row = 0, .column = 0, .content = std::move(strip)},
@@ -1863,8 +1869,9 @@ struct TileLayoutsState
                 lined->set_line_height(large_lines ? 160.0f : 80.0f);
                 lined->set_line_spacing(line_spacing);
                 lined->set_min_item_spacing(item_spacing);
-                swappable->set_item_template([this](std::size_t i) -> std::unique_ptr<ui::Element>
-                                             { return ui::build(overlay_template(items[i], 0.0f, 70.0f)); });
+                swappable->set_item_template(
+                    [this](std::size_t i) -> std::unique_ptr<ui::Element>
+                    { return ui::build(overlay_template(items[i], std::nullopt, large_lines ? 160.0f : 80.0f)); });
                 break;
             }
             case 1:
@@ -1965,7 +1972,7 @@ ui::Spec tile_view_layouts(Context&)
                                                .horizontal_alignment = ui::Alignment::Stretch,
                                                .control              = s.swappable,
                                                .item                 = [](const CustomDataObject& o) -> ui::Spec
-                                               { return overlay_template(o, 0.0f, 70.0f); }});
+                                               { return overlay_template(o, std::nullopt, 160.0f); }});
             s.apply();
 
             return examples({
