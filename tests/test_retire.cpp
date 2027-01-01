@@ -24,12 +24,14 @@
 #include "winui/ui/spec/Control.hpp"
 #include "winui/ui/spec/Dynamic.hpp"
 #include "winui/ui/spec/Spec.hpp"
+#include "winui/ui/status/InfoBadge.hpp"
 #include "winui/ui/text/Text.hpp"
 
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -69,6 +71,32 @@ TEST_CASE("a button may replace its own content from its click", "[window][lifet
     const auto* text = dynamic_cast<const TextControl*>(button->content());
     REQUIRE(text != nullptr);
     CHECK(text->text() == "after");
+}
+
+TEST_CASE("a handler may replace and remove a navigation entry's badge", "[window][lifetime]")
+{
+    Stage                   stage;
+    StackControl*           stack  = stage.window.set_content(std::make_unique<StackControl>(Orientation::Vertical));
+    ButtonControl*          button = stack->add(std::make_unique<ButtonControl>("Change"));
+    NavigationShellControl* nav    = stack->add(std::make_unique<NavigationShellControl>());
+    std::vector<NavEntry>   entries;
+    entries.emplace_back("Inbox").info_badge = std::make_unique<InfoBadgeControl>(5);
+    nav->set_items(std::move(entries));
+    std::unique_ptr<InfoBadgeControl> next = std::make_unique<InfoBadgeControl>(6);
+    button->on_click([&] { nav->set_info_badge(0, std::move(next)); });
+    stage.layout();
+
+    ElementWatch first{nav->info_badge_at(0)};
+    stage.click(button);
+    stage.layout();
+    CHECK(first.get() == nullptr);
+    REQUIRE(nav->info_badge_at(0) != nullptr);
+
+    ElementWatch second{nav->info_badge_at(0)};
+    stage.click(button); // `next` is empty now, which takes the badge off
+    stage.layout();
+    CHECK(second.get() == nullptr);
+    CHECK(nav->info_badge_at(0) == nullptr);
 }
 
 TEST_CASE("a button may replace the flyout or tool tip anchor it is", "[window][lifetime]")
