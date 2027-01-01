@@ -621,7 +621,7 @@ InfoBadgeControl* NavigationShellControl::set_info_badge(std::size_t index, std:
     {
         set_parent_of(*observer, this);
     }
-    all_[index]->info_badge = std::move(badge);
+    detail::retire(std::exchange(all_[index]->info_badge, std::move(badge)));
     mark_dirty(DirtyFlags::Layout | DirtyFlags::Visual);
     return observer;
 }
