@@ -174,6 +174,9 @@ private:
 // the visual transforms and child mappings of the elements above it and clipped to their
 // viewports (Element::children_hit_clip()).
 LIBWINUI_EXPORT void render_focus_rings(Renderer& renderer, const Element& root, const Theme& theme, const FocusRingPass& pass);
+// The rect around where `element` is drawn in its window: bounds() through the visual transforms and
+// child mappings of the element and everything above it.
+LIBWINUI_EXPORT [[nodiscard]] Rect drawn_bounds(const Element& element);
 struct LayoutAccess;
 struct TreeAccess;
 

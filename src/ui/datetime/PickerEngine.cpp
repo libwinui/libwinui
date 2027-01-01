@@ -320,6 +320,14 @@ public:
             const std::size_t count = part.items.size();
             return count > 1 ? 100.0f * static_cast<float>(part.selected) / static_cast<float>(count - 1) : 0.0f;
         }
+        [[nodiscard]] std::optional<ScrollInfo> scroll_info() const override
+        {
+            // The selected item sits in the middle, so the first and the last one scroll that far too.
+            const std::size_t steps = part.items.empty() ? 0 : part.items.size() - 1;
+            return ScrollInfo{.offset   = Point{0.0f, static_cast<float>(part.selected) * PickerItemHeight},
+                              .viewport = bounds().size(),
+                              .extent = Size{bounds().width, bounds().height + static_cast<float>(steps) * PickerItemHeight}};
+        }
         bool set_scroll_percent(float, float vertical) override
         {
             const std::size_t count = part.items.size();

@@ -16,6 +16,7 @@
 #ifndef LIBWINUI_MODULE
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -166,6 +167,12 @@ double apply_scroll_amount(double current_percent, ScrollAmount amount)
     }
 }
 
+// How much of the content shows at once, in percent.
+double view_percent(float viewport, float extent)
+{
+    return extent > viewport ? 100.0 * static_cast<double>(viewport) / static_cast<double>(extent) : 100.0;
+}
+
 } // namespace
 
 Win32AutomationProvider::Win32AutomationProvider(
@@ -247,7 +254,7 @@ Microsoft::WRL::ComPtr<Win32AutomationProvider> Win32AutomationProvider::wrap(ui
 
 ui::Element* Win32AutomationProvider::hit_test(ui::Element& node, ui::Point client_dips)
 {
-    if (!node.bounds().contains(client_dips))
+    if (!ui::detail::drawn_bounds(node).contains(client_dips))
     {
         return nullptr;
     }
@@ -637,7 +644,7 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_BoundingRectangle(UiaRect
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    const ui::Rect b     = element_->bounds();
+    const ui::Rect b     = ui::detail::drawn_bounds(*element_);
     const UINT     dpi   = GetDpiForWindow(hwnd_);
     const float    scale = static_cast<float>(dpi) / 96.0f;
     POINT          top_left{static_cast<int>(b.left() * scale), static_cast<int>(b.top() * scale)};
@@ -1185,14 +1192,29 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_VerticalScrollPercent(dou
 
 HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_HorizontalViewSize(double* out)
 {
-    // No viewport-to-content ratio is tracked; every scrollable control reports the whole viewport.
     *out = 100.0;
+    if (!alive_and_current())
+    {
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    if (const std::optional<ui::Element::ScrollInfo> info = element_->scroll_info())
+    {
+        *out = view_percent(info->viewport.width, info->extent.width * info->zoom);
+    }
     return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_VerticalViewSize(double* out)
 {
     *out = 100.0;
+    if (!alive_and_current())
+    {
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    if (const std::optional<ui::Element::ScrollInfo> info = element_->scroll_info())
+    {
+        *out = view_percent(info->viewport.height, info->extent.height * info->zoom);
+    }
     return S_OK;
 }
 
@@ -1203,12 +1225,11 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_HorizontallyScrollable(BO
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    *out = ask(
-               ui::automation_providers(*element_).scroll,
-               [&](ui::ScrollProvider& p) { return p.scroll_horizontal_percent(); },
-               -1.0f) >= 0.0f
-               ? VARIANT_TRUE
-               : VARIANT_FALSE;
+    double percent = -1.0;
+    double view    = 100.0;
+    (void)get_HorizontalScrollPercent(&percent);
+    (void)get_HorizontalViewSize(&view);
+    *out = percent >= 0.0 && (view < 100.0 || !element_->scroll_info()) ? VARIANT_TRUE : VARIANT_FALSE;
     return S_OK;
 }
 
@@ -1219,12 +1240,11 @@ HRESULT STDMETHODCALLTYPE Win32AutomationProvider::get_VerticallyScrollable(BOOL
     {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    *out = ask(
-               ui::automation_providers(*element_).scroll,
-               [&](ui::ScrollProvider& p) { return p.scroll_vertical_percent(); },
-               -1.0f) >= 0.0f
-               ? VARIANT_TRUE
-               : VARIANT_FALSE;
+    double percent = -1.0;
+    double view    = 100.0;
+    (void)get_VerticalScrollPercent(&percent);
+    (void)get_VerticalViewSize(&view);
+    *out = percent >= 0.0 && (view < 100.0 || !element_->scroll_info()) ? VARIANT_TRUE : VARIANT_FALSE;
     return S_OK;
 }
 

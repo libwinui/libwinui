@@ -9,16 +9,22 @@
 #include "winui/ui/Automation.hpp"
 #include "winui/ui/AutomationTree.hpp"
 #include "winui/ui/Element.hpp"
+#include "winui/ui/Window.hpp"
 #include "winui/ui/collections/ListView.hpp"
 #include "winui/ui/containers/Expander.hpp"
+#include "winui/ui/dialogs/Flyout.hpp"
 #include "winui/ui/hosting/NativeControl.hpp"
 #include "winui/ui/input/Button.hpp"
 #include "winui/ui/input/CheckBox.hpp"
 #include "winui/ui/input/ComboBox.hpp"
 #include "winui/ui/input/Slider.hpp"
+#include "winui/ui/input/SplitButton.hpp"
 #include "winui/ui/media/Icon.hpp"
+#include "winui/ui/media/Shape.hpp"
 #include "winui/ui/navigation/Carousel.hpp"
 #include "winui/ui/panels/Stack.hpp"
+#include "winui/ui/scrolling/Scroll.hpp"
+#include "winui/ui/spec/Control.hpp"
 #include "winui/ui/text/Text.hpp"
 #include "winui/ui/text/TextBox.hpp"
 #include "winui/ui/themes/Theme.hpp"
@@ -301,4 +307,54 @@ TEST_CASE("The accessibility guide's toggle acts as a screen reader's", "[automa
         toggle->toggle_next();
     }
     REQUIRE(remember->checked() == std::optional<bool>{true});
+}
+
+TEST_CASE("The drawn bounds follow a translation, a scale and a zoomed viewport", "[automation][bounds]")
+{
+    testing::HeadlessTextMeasurer measurer;
+    Window                        window;
+    Control<ui::Button>           button;
+    Control<ui::Scroll>           scroll;
+    window.set_content(
+        ui::Scroll{.zoom_mode = ScrollZoomMode::Enabled,
+                   .control   = scroll,
+                   .content   = ui::Button{.text                 = "Go",
+                                           .width                = 100.0f,
+                                           .height               = 40.0f,
+                                           .horizontal_alignment = Alignment::Leading,
+                                           .vertical_alignment   = Alignment::Leading,
+                                           .control              = button}});
+    window.layout({400.0f, 300.0f}, measurer);
+    const Rect at = button->bounds();
+    CHECK(detail::drawn_bounds(*button) == at);
+
+    button->set_translation({30.0f, 10.0f, 0.0f});
+    CHECK(detail::drawn_bounds(*button) == Rect{at.x + 30.0f, at.y + 10.0f, at.width, at.height});
+
+    button->set_translation({});
+    button->set_scale({2.0f, 2.0f, 1.0f});
+    CHECK(detail::drawn_bounds(*button).width == 200.0f);
+
+    button->set_scale({1.0f, 1.0f, 1.0f});
+    scroll->zoom_to(2.0f, std::nullopt, {.animation_mode = ScrollAnimationMode::Disabled});
+    window.layout({400.0f, 300.0f}, measurer);
+    CHECK(detail::drawn_bounds(*button).width == 200.0f);
+    CHECK(detail::drawn_bounds(*button).height == 80.0f);
+}
+
+TEST_CASE("A leading SplitButton in a wider slot has the bounds it is drawn at", "[automation][bounds][split-button]")
+{
+    testing::HeadlessTextMeasurer measurer;
+    Window                        window;
+    Control<SplitButton>          split;
+    window.set_content(VerticalStack{
+        .content = {ui::Text{.text = "A label that is wider than the button under it"},
+                    ui::Flyout{.anchor  = SplitButton{.padding              = Thickness{0.0f},
+                                                      .horizontal_alignment = Alignment::Leading,
+                                                      .control              = split,
+                                                      .content = ui::Rectangle{.width = 64.0f, .height = 32.0f}},
+                               .content = ui::Text{.text = "Flyout"}}}});
+    window.layout({400.0f, 300.0f}, measurer);
+    CHECK(split->bounds().width == 100.0f);
+    CHECK(detail::drawn_bounds(*split).width == 100.0f);
 }

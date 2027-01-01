@@ -9,12 +9,15 @@
 #include "platform/windows/Win32Pointer.hpp"
 #include "winui/core/Color.hpp"
 #include "winui/core/Geometry.hpp"
+#include "winui/testing/HeadlessUI.hpp"
 #include "winui/testing/WindowSeams.hpp"
 #include "winui/ui/App.hpp"
 #include "winui/ui/Element.hpp"
 #include "winui/ui/Window.hpp"
 #include "winui/ui/media/InkCanvas.hpp"
+#include "winui/ui/media/Shape.hpp"
 #include "winui/ui/panels/Stack.hpp"
+#include "winui/ui/scrolling/Scroll.hpp"
 #include "winui/ui/themes/Theme.hpp"
 #include "winui/ui/themes/ThemeSource.hpp"
 
@@ -796,6 +799,36 @@ TEST_CASE("a provider the automation tree hands out carries exactly the caller's
     CHECK(child->AddRef() == 2);
     CHECK(child->Release() == 1);
     CHECK(child->Release() == 0); // the caller's release frees it
+}
+
+TEST_CASE("a scroller tells UI Automation how much of its content shows", "[win32][automation]")
+{
+    Window          window;
+    Control<Scroll> scroll;
+    window.set_content(Scroll{.control = scroll, .content = ui::Rectangle{.width = 100.0f, .height = 1000.0f}});
+    testing::HeadlessTextMeasurer measurer;
+    window.layout({300.0f, 250.0f}, measurer);
+
+    Microsoft::WRL::ComPtr<ui::win32::Win32AutomationProvider> provider;
+    provider.Attach(new ui::win32::Win32AutomationProvider(nullptr,
+                                                           &window,
+                                                           scroll.get(),
+                                                           std::make_shared<ui::win32::AutomationLifetime>(),
+                                                           /*is_root=*/false));
+    double percent = 0.0;
+    REQUIRE(provider->get_VerticalViewSize(&percent) == S_OK);
+    CHECK(percent == 25.0);
+    REQUIRE(provider->get_HorizontalViewSize(&percent) == S_OK);
+    CHECK(percent == 100.0); // nothing to scroll that way
+    BOOL scrollable = FALSE;
+    REQUIRE(provider->get_VerticallyScrollable(&scrollable) == S_OK);
+    CHECK(scrollable);
+
+    window.layout({300.0f, 2000.0f}, measurer); // all of it fits
+    REQUIRE(provider->get_VerticalViewSize(&percent) == S_OK);
+    CHECK(percent == 100.0);
+    REQUIRE(provider->get_VerticallyScrollable(&scrollable) == S_OK);
+    CHECK_FALSE(scrollable);
 }
 
 TEST_CASE("UI Automation calls the providers on the UI thread, and Invoke returns before the click runs",
