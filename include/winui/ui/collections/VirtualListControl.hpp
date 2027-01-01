@@ -245,8 +245,13 @@ private:
     // Run after a wheel turn or a scroll bar drag moved the list (TableView's pinned header).
     Callback<void()> scrolled_by_user_;
 
+    // Run for each row built again while it stays in view, with the row it replaces (TableView's
+    // automation nodes move over).
+    Callback<void(Element& before, Element& after)> row_rebuilt_;
+
     // Clamps scroll_offset_ and rebuilds `items_` for the visible range.
     void reflow();
+    void build_rows();
     // reflow() for content-sized rows.
     void reflow_sized_to_content(const Rect& viewport);
     // Whether the bar is drawn and takes input: an era bar while it has its gutter, the overlay
