@@ -225,7 +225,7 @@ One entry with its content and badge already built; mirrors [ui::NavItem](#uinav
 
 ## `ui::NavigationShellControl`
 
-Derives from `ui::Element`, `ui::ValueProvider`.
+Derives from `ui::Element`, `ui::ValueProvider`, `ui::SelectionProvider`.
 
 A navigation view: a pane of navigation items (left, compact, minimal or a top bar) beside a content area that shows the selected item's page.
 
@@ -1030,7 +1030,15 @@ Passes native-control hosting on to the owned elements and the active content on
 void automation_children(std::vector<Element*>& out) const override
 ```
 
-Only the active content and the owned pane elements are automation children. The items are drawn rows, and the control exposes the selected item's text as a read-only value.
+The pane's own elements, a ListItem for each entry the pane or the top bar shows, then the active content, which comes first while an open pane covers it. An entry can be selected and invoked, and a group expanded and collapsed. The control also exposes the selected item's text as a read-only value.
+
+### automation_focus
+
+```cpp
+Element* automation_focus() const override
+```
+
+The entry under the keyboard cursor.
 
 ### automation_role
 

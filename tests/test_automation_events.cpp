@@ -14,6 +14,7 @@
 #include "winui/ui/input/CheckBox.hpp"
 #include "winui/ui/input/ComboBox.hpp"
 #include "winui/ui/menus/MenuBar.hpp"
+#include "winui/ui/navigation/NavigationShell.hpp"
 #include "winui/ui/navigation/Tabs.hpp"
 #include "winui/ui/panels/Stack.hpp"
 #include "winui/ui/text/Inlines.hpp"
@@ -24,6 +25,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -295,4 +297,158 @@ TEST_CASE("A table's cell stays the same node while its row is in view", "[autom
     raw->set_columns({{.header = "Year", .width = 100.0f}, {.header = "Name", .width = 80.0f}});
     w.relayout();
     CHECK_FALSE(top);
+}
+
+namespace
+{
+std::unique_ptr<NavigationShellControl> mail_shell(NavigationShellPaneDisplayMode mode)
+{
+    auto shell = std::make_unique<NavigationShellControl>();
+    shell->set_pane_display_mode(mode);
+    std::vector<NavEntry> items;
+    items.emplace_back("Home");
+    items.emplace_back("Folders").kind = NavEntryKind::Header;
+    items.emplace_back().kind          = NavEntryKind::Separator;
+    NavEntry mail{"Mail"};
+    mail.expanded = true;
+    mail.children.emplace_back("Inbox");
+    mail.children.emplace_back("Sent");
+    items.push_back(std::move(mail));
+    shell->set_items(std::move(items));
+    return shell;
+}
+Element* named(const Element& parent, std::string_view name)
+{
+    for (Element* child : automation_children(parent))
+    {
+        if (child->automation_name() == name)
+        {
+            return child;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("A NavigationShell lists its entries, which select, invoke and expand", "[automation][navigation-shell]")
+{
+    auto         shell = mail_shell(NavigationShellPaneDisplayMode::Left);
+    auto*        raw   = shell.get();
+    EventsWindow w{std::move(shell)};
+
+    std::string listed;
+    for (const Element* child : automation_children(*raw))
+    {
+        if (child->automation_role() == AutomationRole::ListItem || child->automation_role() == AutomationRole::Text)
+        {
+            listed += child->automation_name() + ";";
+        }
+    }
+    CHECK(listed == "Home;Folders;Mail;Inbox;Sent;Settings;");
+    CHECK(named(*raw, "Folders")->automation_role() == AutomationRole::Text);
+    CHECK(automation_providers(*named(*raw, "Folders")).invoke == nullptr);
+
+    Element* sent = named(*raw, "Sent");
+    CHECK(sent->bounds() == *raw->item_bounds(5));
+    CHECK(automation_parent(*sent) == raw);
+    REQUIRE(automation_providers(*sent).selection_item->select_item());
+    CHECK(raw->selected_key() == "Sent");
+    CHECK(automation_providers(*sent).selection_item->item_selected());
+    REQUIRE(automation_providers(*named(*raw, "Settings")).invoke->invoke());
+    CHECK(raw->selected_key() == "settings");
+
+    Element* mail = named(*raw, "Mail");
+    REQUIRE(automation_providers(*mail).expand_collapse != nullptr);
+    CHECK(automation_providers(*mail).expand_collapse->expanded_state());
+    REQUIRE(automation_providers(*mail).expand_collapse->set_expanded_state(false));
+    w.relayout();
+    CHECK(named(*raw, "Sent") == nullptr);
+
+    const auto selected = [&]
+    {
+        std::vector<Element*> out;
+        automation_providers(*raw).selection->selected_items(out);
+        return out;
+    };
+    CHECK(selected() == std::vector<Element*>{named(*raw, "Settings")});
+
+    raw->set_enabled(false);
+    CHECK_FALSE(automation_providers(*named(*raw, "Home")).invoke->invoke());
+    CHECK(raw->selected_key() == "settings");
+
+    ElementWatch          home{named(*raw, "Home")};
+    std::vector<NavEntry> others;
+    others.emplace_back("Away");
+    raw->set_items(std::move(others));
+    CHECK_FALSE(home); // another entry has its place
+}
+
+TEST_CASE("An open pane's entries come after the content it covers", "[automation][navigation-shell]")
+{
+    auto         shell = mail_shell(NavigationShellPaneDisplayMode::LeftCompact);
+    auto*        raw   = shell.get();
+    auto*        page  = raw->set_content(std::make_unique<ButtonControl>("Page"));
+    EventsWindow w{std::move(shell)};
+    raw->set_pane_open(false);
+    w.relayout();
+    CHECK(automation_children(*raw).back() == page);
+
+    raw->set_pane_open(true);
+    w.relayout();
+    CHECK(automation_children(*raw).front() == page);
+    CHECK(named(*raw, "Mail") != nullptr);
+}
+
+TEST_CASE("A NavigationShell reports the entry the arrow keys reach", "[automation][events][navigation-shell]")
+{
+    auto         shell = mail_shell(NavigationShellPaneDisplayMode::Left);
+    auto*        raw   = shell.get();
+    EventsWindow w{std::move(shell)};
+    (void)w.window.focus(*raw);
+    w.relayout();
+    CHECK(w.last() == "focus ListItem \"Home\"");
+    w.key(Key::ArrowDown);
+    CHECK(w.last() == "focus ListItem \"Mail\"");
+}
+
+TEST_CASE("A NavigationShell's flyout lists the group's entries", "[automation][events][navigation-shell]")
+{
+    auto         shell = mail_shell(NavigationShellPaneDisplayMode::LeftCompact);
+    auto*        raw   = shell.get();
+    EventsWindow w{std::move(shell)};
+    raw->set_pane_open(false);
+    w.relayout();
+    (void)w.window.focus(*raw);
+    CHECK(named(*raw, "Inbox") == nullptr);
+    CHECK(named(*raw, "Folders") == nullptr); // headers take no room in the strip
+    Element* mail = named(*raw, "Mail");
+    REQUIRE(mail != nullptr);
+    CHECK_FALSE(automation_providers(*mail).expand_collapse->expanded_state());
+
+    w.key(Key::ArrowDown);
+    w.key(Key::Enter);
+    CHECK(automation_providers(*mail).expand_collapse->expanded_state());
+    CHECK(w.last() == "focus ListItem \"Inbox\"");
+    Element* inbox = automation_focus(w.window.focused());
+    REQUIRE(inbox != nullptr);
+    CHECK(inbox->bounds().width > 0.0f);
+    REQUIRE(automation_providers(*inbox).invoke->invoke());
+    CHECK(raw->selected_key() == "Inbox");
+    CHECK_FALSE(raw->flyout_open());
+}
+
+TEST_CASE("The arrow keys report their entry in a flyout a client opened", "[automation][events][navigation-shell]")
+{
+    auto         shell = mail_shell(NavigationShellPaneDisplayMode::LeftCompact);
+    auto*        raw   = shell.get();
+    EventsWindow w{std::move(shell)};
+    raw->set_pane_open(false);
+    w.relayout();
+    (void)w.window.focus(*raw);
+
+    REQUIRE(automation_providers(*named(*raw, "Mail")).expand_collapse->set_expanded_state(true));
+    w.relayout();
+    CHECK(w.last() == "focus ListItem \"Inbox\"");
+    w.key(Key::ArrowDown);
+    CHECK(w.last() == "focus ListItem \"Sent\"");
 }

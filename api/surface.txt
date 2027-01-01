@@ -6204,7 +6204,7 @@ struct ui::NavigationShell  [ui/navigation/NavigationShell.hpp]
     Spec pane_footer_content {}
     std::unique_ptr<Element> build()&&
 
-class ui::NavigationShellControl : ui::Element, ui::ValueProvider  [ui/navigation/NavigationShell.hpp]
+class ui::NavigationShellControl : ui::Element, ui::ValueProvider, ui::SelectionProvider  [ui/navigation/NavigationShell.hpp]
     static std::size_t Settings = static_cast<std::size_t>(-2)
     static std::string_view SettingsKey = "settings"
     NavigationShellControl()
@@ -6303,6 +6303,7 @@ class ui::NavigationShellControl : ui::Element, ui::ValueProvider  [ui/navigatio
     protected void build_visual_tree_override(VisualTree& tree) const override
     void sync_native(NativeHost& host) override
     void automation_children(std::vector<Element*>& out) const override
+    Element* automation_focus() const override
     AutomationRole automation_role() const override
     protected Size measure_override(Size available, const MeasureContext& context) const override
     protected void arrange_override(const Rect& final_rect, const ArrangeContext& context) override
